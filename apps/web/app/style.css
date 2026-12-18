@@ -796,3 +796,55 @@ input.statusInput:not([type="checkbox"]) {
     transition: none !important;
   }
 }
+
+.shade.decisionShade {
+  z-index: 100;
+}
+.modal.decision {
+  width: min(430px, 94vw);
+  z-index: 101;
+  overflow-wrap: anywhere;
+}
+.decision h2 {
+  font-size: 17px;
+  margin: 0;
+}
+.decision p {
+  margin: 0;
+  line-height: 1.65;
+}
+.decision div.row {
+  justify-content: flex-end;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+.decision button {
+  min-width: 76px;
+  min-height: 36px;
+  white-space: normal;
+}
+.decision button.danger {
+  background: #b02f29;
+  border-color: #b02f29;
+  color: white;
+}
+.decision button.danger:hover {
+  background: #91251f;
+}
+.decision,
+.decision form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.decision textarea {
+  display: block;
+  margin-top: 6px;
+  padding: 10px;
+  width: 100%;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  font-family: "IBM Plex Mono", monospace;
+  resize: vertical;
+}

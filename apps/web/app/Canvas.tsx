@@ -179,8 +179,17 @@ type Props = {
   open: () => void;
   add: () => void;
   readOnly: boolean;
+  askGroup: () => Promise<string | undefined>;
 };
-function Board({ events, active, focus, open, add, readOnly }: Props) {
+function Board({
+  events,
+  active,
+  focus,
+  open,
+  add,
+  readOnly,
+  askGroup,
+}: Props) {
   const { g, w, edit, select, selected } = useEditor(),
     flow = useReactFlow();
   const [multi, setMulti] = useState<string[]>([]),
@@ -280,7 +289,7 @@ function Board({ events, active, focus, open, add, readOnly }: Props) {
       if (
         readOnly ||
         (e.target as Element)?.closest(
-          "input,textarea,select,[contenteditable],dialog",
+          "input,textarea,select,[contenteditable],dialog,[role=dialog]",
         )
       )
         return;
@@ -460,8 +469,8 @@ function Board({ events, active, focus, open, add, readOnly }: Props) {
                 </button>
                 <button
                   title="Nhóm"
-                  onClick={() => {
-                    const group = prompt("Tên nhóm");
+                  onClick={async () => {
+                    const group = await askGroup();
                     if (group)
                       edit({
                         nodes: g.nodes.map((n) =>

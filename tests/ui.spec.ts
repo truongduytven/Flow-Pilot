@@ -160,3 +160,69 @@ test("Vercel chỉ công khai Next.js, giữ worker và webhook riêng", async (
   expect(state.envs[0].base).toBe(origin + "/fixtures/mock/insurance/dev");
   expect(JSON.stringify(state)).not.toContain("WORKER_URL");
 });
+
+test("Hộp thoại đổi tên, hủy và xác nhận lồng trong quản lý dự án", async ({
+  page,
+}) => {
+  const native: string[] = [];
+  page.on("dialog", async (d) => {
+    native.push(d.type());
+    await d.dismiss();
+  });
+  await page.goto("/");
+  await page.getByText("Chạy thử hồ sơ bảo hiểm").click();
+  const name = page.locator("header").getByTitle("Hồ sơ bảo hiểm");
+  await name.click();
+  const field = page.getByRole("textbox", { name: "Tên workflow" });
+  await expect(field).toBeFocused();
+  await field.fill("Tên tạm");
+  await page.keyboard.press("Escape");
+  await expect(name).toBeVisible();
+  await name.click();
+  await field.fill("Hồ sơ mới");
+  await field.press("Enter");
+  await expect(page.locator("header").getByTitle("Hồ sơ mới")).toBeVisible();
+  await page.getByTitle("Quản lý dự án").click();
+  await page.getByRole("button", { name: "Lưu trữ workflow" }).click();
+  const archive = page.getByRole("dialog", { name: "Lưu trữ workflow?" });
+  await expect(archive.getByRole("button", { name: "Hủy" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(archive).toHaveCount(0);
+  const project = page.getByRole("dialog", { name: "Dự án", exact: true });
+  await project.getByRole("button", { name: "Dự án mới" }).click();
+  await page.getByRole("textbox", { name: "Tên dự án" }).fill("Demo");
+  await page.getByRole("button", { name: "Tạo dự án", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Bỏ thay đổi chưa lưu?" })
+    .getByRole("button", { name: "Hủy" })
+    .click();
+  await expect(project).toBeVisible();
+  await project.getByRole("button", { name: "Đóng" }).click();
+  await expect(page.locator("header").getByTitle("Hồ sơ mới")).toBeVisible();
+  expect(native).toEqual([]);
+});
+
+test("Hủy xác nhận chạy không gửi request", async ({ page }) => {
+  const sent: string[] = [];
+  await page.route("https://example.org/**", (route) => route.abort());
+  page.on("request", (req) => {
+    if (
+      req.url().startsWith("https://example.org/") ||
+      (req.url().endsWith("/api/v1") && req.postDataJSON()?.action === "run")
+    )
+      sent.push(req.url());
+  });
+  await page.goto("/");
+  await page.getByText("Chạy thử hồ sơ bảo hiểm").click();
+  await page.getByRole("button", { name: "Dữ liệu mẫu", exact: true }).click();
+  await page.getByLabel("Base URL").fill("https://example.org/mock/demo/dev");
+  await page.getByRole("button", { name: "Thêm môi trường" }).click();
+  await page.getByRole("button", { name: "Chạy 3 ca" }).click();
+  const approval = page.getByRole("dialog", {
+    name: "Gửi yêu cầu đến máy chủ?",
+  });
+  await expect(approval).toContainText("https://example.org");
+  await approval.getByRole("button", { name: "Hủy" }).click();
+  await expect(approval).toHaveCount(0);
+  expect(sent).toEqual([]);
+});

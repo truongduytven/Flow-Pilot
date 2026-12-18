@@ -5,6 +5,7 @@ import {
   QueryClientProvider,
   useQuery,
 } from "@tanstack/react-query";
+import { useDialogs } from "./dialogs";
 import { Dialog } from "@base-ui/react/dialog";
 import { motion } from "motion/react";
 import {
@@ -92,6 +93,25 @@ function Logo() {
   );
 }
 function Workspace() {
+  const { request, ask, nameInput, popup } = useDialogs();
+  const leaving = useRef(false);
+  const reloadAfterArchive = () => {
+    leaving.current = true;
+    location.reload();
+  };
+  const compareFields = (value: string) =>
+    request({
+      title: "Tùy chọn so sánh",
+      action: "So sánh",
+      fields: [
+        {
+          label: "Bỏ qua các trường (cách nhau bằng dấu phẩy)",
+          value,
+          optional: true,
+        },
+        { label: "Khóa so sánh phần tử mảng (không bắt buộc)", optional: true },
+      ],
+    });
   const { w, g, rev, saved, edit, load, undo, selected, select, prev, future } =
     useEditor();
   const [project, setProject] = useState(""),
@@ -159,7 +179,15 @@ function Workspace() {
     modal("");
     filter("");
   };
-  const check = () => !busy && (!dirty || confirm("Bỏ thay đổi chưa lưu?"));
+  const check = async () =>
+    !busy &&
+    (!dirty ||
+      (await ask(
+        "Bỏ thay đổi chưa lưu?",
+        "Các chỉnh sửa trong bản nháp hiện tại sẽ bị mất.",
+        "Bỏ thay đổi",
+        true,
+      )));
   function clear() {
     setBaseline(undefined);
     setRanRows([]);
@@ -192,7 +220,7 @@ function Workspace() {
     }
   }
   async function open(id: string, force = false) {
-    if (!force && !check()) return;
+    if (!force && !(await check())) return;
     try {
       opened(await call("open", { w: id }));
     } catch (e) {
@@ -213,7 +241,7 @@ function Workspace() {
     );
   }
   async function create(data: Graph) {
-    if (!check()) return;
+    if (!(await check())) return;
     try {
       const row = await call("save", { w: undefined, graph: data });
       cacheWorkflow(row);
@@ -257,7 +285,7 @@ function Workspace() {
   }, [info, ready]);
   useEffect(() => {
     const before = (e: BeforeUnloadEvent) => {
-      if (dirty || busy) {
+      if (!leaving.current && (dirty || busy)) {
         e.preventDefault();
         e.returnValue = true;
       }
@@ -350,11 +378,11 @@ function Workspace() {
     if (
       opts.compare &&
       original.nodes.some(isWrite) &&
-      !confirm(
-        "Xác nhận đây là môi trường thử nghiệm được phép ghi và so sánh với " +
-          env.base +
-          "?",
-      )
+      !(await ask(
+        "Ghi dữ liệu để so sánh?",
+        "Xác nhận bạn được phép ghi dữ liệu thử nghiệm vào " + env.base + ".",
+        "Tiếp tục",
+      ))
     )
       return;
     const selectedCases =
@@ -371,15 +399,24 @@ function Workspace() {
     let ctx: Dict | undefined =
       opts.from?.context || (opts.only ? current?.context : undefined);
     if (opts.only || opts.from) {
-      const s = prompt(
-        "Context thử nghiệm JSON. Điền lại giá trị thiếu, chỉ dùng dữ liệu giả.",
-        pretty(
-          ctx || {
-            input: plan.cases.find((c) => c.enabled)?.input,
-            variables: {},
+      const values = await request({
+        title: "Chạy thử bước",
+        message: "Điền lại giá trị thiếu, chỉ dùng dữ liệu giả.",
+        action: "Tiếp tục",
+        fields: [
+          {
+            label: "Context thử nghiệm (JSON)",
+            multiline: true,
+            value: pretty(
+              ctx || {
+                input: plan.cases.find((c) => c.enabled)?.input,
+                variables: {},
+              },
+            ),
           },
-        ),
-      );
+        ],
+      });
+      const s = values?.[0];
       if (!s) return;
       try {
         ctx = JSON.parse(s);
@@ -398,10 +435,15 @@ function Workspace() {
         env.base !== location.origin + "/fixtures/mock/insurance/dev"
       )
         throw Error("Sai đích mẫu");
-      if (
-        env.kind !== "fixture" &&
-        !confirm(
-          "Xác nhận " +
+      let allowRetryWrites = false;
+      if (env.kind !== "fixture") {
+        const retry = plan.nodes.some(
+          (n) => isWrite(n) && n.config.idempotent && n.config.retries,
+        );
+        const approval = await request({
+          title: "Gửi yêu cầu đến máy chủ?",
+          message:
+            "Đích " +
             host +
             " · " +
             plan.nodes
@@ -411,17 +453,14 @@ function Workspace() {
             " · " +
             plan.cases.filter((c) => c.enabled).length +
             " ca. Chỉ gửi dữ liệu giả. Dừng không hoàn tác thao tác đã tới máy chủ.",
-        )
-      )
-        return;
-      const allowRetryWrites =
-        env.kind !== "fixture" &&
-        plan.nodes.some(
-          (n) => isWrite(n) && n.config.idempotent && n.config.retries,
-        ) &&
-        confirm(
-          "Đích hỗ trợ Idempotency-Key và cho phép gửi lại các bước ghi đã đánh dấu?",
-        );
+          optIn: retry
+            ? "Đích hỗ trợ Idempotency-Key. Cho phép thử lại các bước ghi đã đánh dấu."
+            : undefined,
+          action: "Chạy",
+        });
+        if (!approval) return;
+        allowRetryWrites = retry && approval.includes("enabled");
+      }
       const abort = (control.current = new AbortController()),
         dbg = (debug.current = new Debugger());
       setRanRows(
@@ -503,29 +542,28 @@ function Workspace() {
       await sending;
       await call("finish", { run: id, ...r, events: [] });
       if (opts.compare && baseline) {
-        const ignore = (
-          prompt("Bỏ qua trường động", "timestamp,uuid,date,id") || ""
-        )
-          .split(",")
-          .map((s) => s.trim());
-        const key = prompt("Khóa so sánh các phần tử mảng", "") || "";
-        const view = (items: Detail[]) =>
-          items
-            .filter((x) => x.source === "network")
-            .map((x) => ({
-              key: x.key,
-              scope: x.scope,
-              caseNo: x.caseNo,
-              http: x.http,
-              duration: x.duration,
-              body: x.output?.body,
-            }));
-        const changes = diff(view(baseline.events), view(all), ignore, key);
-        compare([
-          baseline.env.name + " → " + env.name,
-          ...(changes.length ? changes : ["Không có khác biệt"]),
-        ]);
-        modal("So sánh môi trường");
+        const options = await compareFields("timestamp,uuid,date,id");
+        if (options) {
+          const ignore = options[0].split(",").map((s) => s.trim()),
+            key = options[1];
+          const view = (items: Detail[]) =>
+            items
+              .filter((x) => x.source === "network")
+              .map((x) => ({
+                key: x.key,
+                scope: x.scope,
+                caseNo: x.caseNo,
+                http: x.http,
+                duration: x.duration,
+                body: x.output?.body,
+              }));
+          const changes = diff(view(baseline.events), view(all), ignore, key);
+          compare([
+            baseline.env.name + " → " + env.name,
+            ...(changes.length ? changes : ["Không có khác biệt"]),
+          ]);
+          modal("So sánh môi trường");
+        }
       }
       if (!opts.from && !opts.only)
         setBaseline({ graph: plan, env, events: all });
@@ -573,16 +611,13 @@ function Workspace() {
       const r = await call("replay", { run: id }),
         s = r.run.summary;
       if (compareOnly) {
-        const skip =
-            prompt(
-              "Bỏ qua trường, cách nhau bằng dấu phẩy",
-              "id,at,seq,timestamp,uuid",
-            ) || "",
-          k = prompt("Khóa mảng (có thể để trống)", "") || "";
+        const options = await compareFields("id,at,seq,timestamp,uuid");
+        if (!options) return;
+        const [skip, k] = options;
         const changes = diff(
           result?.events.map(metadata),
           r.events,
-          skip.split(","),
+          skip.split(",").map((s) => s.trim()),
           k,
         );
         compare(changes.length ? changes : ["Không khác biệt"]);
@@ -627,6 +662,7 @@ function Workspace() {
   }
   useEffect(() => {
     function hot(e: KeyboardEvent) {
+      if (popup || e.defaultPrevented) return;
       if (e.key === "Escape" && !dialog) inspect(false);
       if (
         !(e.metaKey || e.ctrlKey) ||
@@ -736,8 +772,8 @@ function Workspace() {
   const selectedCases = g.cases.filter((c) => c.enabled);
   const metrics = result && summary(result);
   const newProject = async () => {
-    const name = prompt("Tên dự án");
-    if (name && check()) {
+    const name = await nameInput("Dự án mới", "Tên dự án", "", "Tạo dự án");
+    if (name && (await check())) {
       const r = await call("project", { name });
       setProject(r.id);
       opened({ draft_graph: templates.blank, draft_revision: 0 });
@@ -761,9 +797,14 @@ function Workspace() {
           <button
             title={g.name}
             className="ell"
-            onClick={() => {
+            onClick={async () => {
               if (w) {
-                const name = prompt("Tên workflow", g.name);
+                const name = await nameInput(
+                  "Đổi tên workflow",
+                  "Tên workflow",
+                  g.name,
+                  "Đổi tên",
+                );
                 if (name) edit({ name });
               }
             }}
@@ -815,10 +856,11 @@ function Workspace() {
               <select
                 aria-label="Dự án"
                 value={p || ""}
-                onChange={(e) => {
-                  if (check()) {
+                onChange={async (e) => {
+                  const id = e.target.value;
+                  if (await check()) {
                     clear();
-                    setProject(e.target.value);
+                    setProject(id);
                     setEnv("");
                     start(false);
                     load({ draft_graph: templates.blank, draft_revision: 0 });
@@ -1072,6 +1114,9 @@ function Workspace() {
             </div>
             <div className="stage">
               <Canvas
+                askGroup={() =>
+                  nameInput("Nhóm các bước", "Tên nhóm", "", "Tạo nhóm")
+                }
                 events={events.filter((d) => d.caseNo === tc)}
                 focus={focus}
                 active={active}
@@ -1370,7 +1415,7 @@ function Workspace() {
             <div className="row">
               <Dialog.Title>{dialog}</Dialog.Title>
               <span className="spacer" />
-              <Dialog.Close>
+              <Dialog.Close aria-label="Đóng">
                 <X />
               </Dialog.Close>
             </div>
@@ -1382,7 +1427,12 @@ function Workspace() {
                 </button>
                 <button
                   onClick={async () => {
-                    const name = prompt("Tên mới");
+                    const name = await nameInput(
+                      "Đổi tên dự án",
+                      "Tên dự án",
+                      info.projects.find((item: Dict) => item.id === p)?.name,
+                      "Đổi tên",
+                    );
                     if (name) {
                       await call("rename", { name });
                       void refetch();
@@ -1394,9 +1444,17 @@ function Workspace() {
                 </button>
                 <button
                   onClick={async () => {
-                    if (info.projects.length > 1 && confirm("Lưu trữ dự án?")) {
+                    if (
+                      info.projects.length > 1 &&
+                      (await ask(
+                        "Lưu trữ dự án?",
+                        "Dự án sẽ bị ẩn khỏi danh sách. Thay đổi chưa lưu sẽ bị mất.",
+                        "Lưu trữ",
+                        true,
+                      ))
+                    ) {
                       await call("archiveProject");
-                      location.reload();
+                      reloadAfterArchive();
                     }
                   }}
                   disabled={info.projects.length <= 1}
@@ -1406,9 +1464,18 @@ function Workspace() {
                 {w && (
                   <button
                     onClick={async () => {
-                      if (confirm("Lưu trữ workflow?")) {
+                      if (
+                        await ask(
+                          "Lưu trữ workflow?",
+                          "Workflow “" +
+                            g.name +
+                            "” sẽ bị ẩn. Thay đổi chưa lưu sẽ bị mất.",
+                          "Lưu trữ",
+                          true,
+                        )
+                      ) {
                         await call("archive");
-                        location.reload();
+                        reloadAfterArchive();
                       }
                     }}
                   >
@@ -1555,11 +1622,26 @@ function Workspace() {
                     <button
                       onClick={async () => {
                         try {
-                          const v = await call("freeze", { graph: g }),
-                            cron = prompt("Cron", "0 8 * * *"),
-                            timezone = prompt("Timezone", "Asia/Ho_Chi_Minh");
-                          if (cron)
-                            await call("schedule", { v: v.id, cron, timezone });
+                          const values = await request({
+                            title: "Thêm lịch chạy",
+                            action: "Thêm lịch",
+                            fields: [
+                              {
+                                label: "Biểu thức Cron",
+                                value: "0 8 * * *",
+                                maxLength: 120,
+                              },
+                              {
+                                label: "Múi giờ",
+                                value: "Asia/Ho_Chi_Minh",
+                                maxLength: 120,
+                              },
+                            ],
+                          });
+                          if (!values) return;
+                          const [cron, timezone] = values;
+                          const v = await call("freeze", { graph: g });
+                          await call("schedule", { v: v.id, cron, timezone });
                           void refetch();
                         } catch (e) {
                           error(e);
@@ -1700,7 +1782,7 @@ function Workspace() {
                     </button>
                     <button
                       onClick={async () => {
-                        if (check())
+                        if (await check())
                           opened(
                             await call("restore", { v: v.id, revision: rev }),
                           );
@@ -1714,9 +1796,11 @@ function Workspace() {
               </>
             )}
             {message && <span className="red">{message}</span>}
+            {dialog && popup}
           </Dialog.Popup>
         </Dialog.Portal>
       </Dialog.Root>
+      {!dialog && popup}
       {message && !dialog && (
         <div role="alert" className="toast">
           <WarningCircle />
