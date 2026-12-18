@@ -22,6 +22,8 @@ ID p, w, e, v, run tương ứng với project, workflow, environment, version v
 | Dataset, nguồn | dataset nhận p, name, cases. datasetRows nhận p, dataset. preview nhận p, source, items. integrate thêm e, hash, previous từ preview. |
 | Worker | list trả worker, jobs và schedules. schedule nhận p, e, v, cron, timezone. toggle nhận p, v, schedule. |
 
+Nút **Xóa workflow** gọi `archive` với `p`, `w` và `revision` lấy từ `draft_revision`. Khi gửi `revision`, máy chủ trả 409 nếu bản nháp đã thay đổi. Workflow được gỡ khỏi danh sách, các lịch chạy và webhook của nó bị tắt. Các phiên bản và lịch sử đã lưu vẫn được giữ theo thời hạn lưu trữ.
+
 ## Nhập dữ liệu
 
 - `preview` trả `skipped` gồm các khóa endpoint đã tồn tại trong dự án. `integrate` chỉ chèn khóa mới, trả `added` và giữ nguyên các mục trùng hoặc vắng mặt trong file. Hãy gửi lại `hash` và `previous` từ lần xem trước. Khi gặp 409, xem trước lại dữ liệu.

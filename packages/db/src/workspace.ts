@@ -114,7 +114,10 @@ export async function state(db: DB, w: string, p?: string) {
   );
   const schedules = await rows(
     db,
-    "select * from schedules where project_id=$1",
+    `select s.*, v.workflow_id from schedules s
+     join workflow_versions v on v.id=s.workflow_version_id
+     join workflows w on w.id=v.workflow_id
+     where s.project_id=$1 and w.archived_at is null`,
     p,
   );
   const jobs = await rows(
@@ -138,6 +141,37 @@ export async function state(db: DB, w: string, p?: string) {
     jobs,
     datasets,
   };
+}
+export async function archiveWorkflow(
+  db: DB,
+  p: string,
+  id: string,
+  revision?: number,
+) {
+  const archived = await one(
+    db,
+    `update workflows set archived_at=now()
+     where project_id=$1 and id=$2 and archived_at is null
+       and ($3::int is null or draft_revision=$3)
+     returning id`,
+    p,
+    id,
+    revision,
+  );
+  if (!archived)
+    throw new Fault(
+      "Workflow đã thay đổi hoặc đã bị xóa. Hãy tải lại danh sách.",
+      409,
+    );
+  for (const table of ["schedules", "webhook_triggers"]) {
+    await db.query(
+      `update ${table} set enabled=false where project_id=$1 and enabled
+       and workflow_version_id in
+         (select id from workflow_versions where project_id=$1 and workflow_id=$2)`,
+      [p, id],
+    );
+  }
+  return archived;
 }
 export async function save(
   db: DB,

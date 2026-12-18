@@ -91,6 +91,62 @@ describe("HTTP thật", () => {
     };
     return post;
   }
+  it("xóa đúng phiên bản nháp, tắt lịch và webhook riêng của workflow đó", async () => {
+    const post = apiSession();
+    try {
+      const { p, envs } = await post("init");
+      const e = envs[0].id;
+      const create = async () => {
+        const row = await post("save", { p, graph: claims });
+        const target = { p, w: row.id, revision: row.draft_revision };
+        const { id: v } = await post("freezeDraft", target);
+        await pool.query(
+          "insert into schedules(project_id,workflow_version_id,environment_id,cron,timezone,enabled) values($1,$2,$3,'0 8 * * *','UTC',true)",
+          [p, v, e],
+        );
+        await pool.query(
+          "insert into webhook_triggers(project_id,workflow_version_id,environment_id,public_id,signing_secret_ref,enabled) values($1,$2,$3,$4,'TEST',true)",
+          [p, v, e, randomUUID()],
+        );
+        return { ...target, v };
+      };
+      const removed = await create(),
+        kept = await create();
+      await post(
+        "archive",
+        { ...removed, revision: removed.revision + 1 },
+        409,
+      );
+      expect((await post("list", { p })).schedules).toHaveLength(2);
+      await post("archive", removed);
+      await post("open", removed, 404);
+      await post("archive", removed, 409);
+      const after = await post("list", { p });
+      expect(after.workflows).toEqual([
+        expect.objectContaining({ id: kept.w }),
+      ]);
+      expect(after.schedules).toEqual([
+        expect.objectContaining({ workflow_id: kept.w, enabled: true }),
+      ]);
+      for (const table of ["schedules", "webhook_triggers"]) {
+        const result = await pool.query(
+          `select workflow_version_id from ${table} where project_id=$1 and enabled`,
+          [p],
+        );
+        expect(result.rows).toEqual([{ workflow_version_id: kept.v }]);
+      }
+      vi.stubEnv("WORKER_ENABLED", "true");
+      vi.stubEnv("WORKER_VERSIONS", removed.v);
+      await post(
+        "schedule",
+        { ...removed, e, cron: "0 8 * * *", timezone: "UTC" },
+        404,
+      );
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
   it("nhập chỉ thêm, xóa đúng bộ sưu tập đã xác nhận, sao lưu giữ nhóm", async () => {
     const post = apiSession();
     try {

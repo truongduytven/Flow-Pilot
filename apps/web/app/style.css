@@ -257,6 +257,24 @@ h5 button {
   min-height: 0;
   min-width: 0;
 }
+.workflows {
+  max-height: 30dvh;
+  min-height: 36px;
+}
+.workflows .row {
+  gap: 2px;
+}
+.workflows .full {
+  flex: 1;
+}
+.removeWorkflow {
+  flex: none;
+  color: var(--muted);
+  padding: 6px;
+}
+.removeWorkflow:hover {
+  color: var(--red);
+}
 .collections {
   max-height: 32dvh;
   min-height: 74px;

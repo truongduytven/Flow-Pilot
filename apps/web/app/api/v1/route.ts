@@ -19,6 +19,7 @@ import {
   project,
   quota,
   state,
+  archiveWorkflow,
   save,
   createProject,
   addEnv,
@@ -178,11 +179,7 @@ export async function POST(req: NextRequest) {
         case "open":
           return requireWorkflow(db, p, w());
         case "archive":
-          await db.query(
-            "update workflows set archived_at=now() where project_id=$1 and id=$2",
-            [p, w()],
-          );
-          return {};
+          return archiveWorkflow(db, p, w(), num.optional().parse(b.revision));
         case "importWorkflow": {
           const pack = bundle.parse(publicOnly(b.pack));
           for (const env of Object.values(pack.environments)) {
@@ -378,6 +375,15 @@ export async function POST(req: NextRequest) {
             !process.env.WORKER_VERSIONS?.split(",").includes(v)
           )
             throw new Fault("Worker chưa được duyệt", 403);
+          requireRow(
+            await one(
+              db,
+              `select w.id from workflows w join workflow_versions v on w.id=v.workflow_id
+               where w.project_id=$1 and v.id=$2 and w.archived_at is null for share of w`,
+              p,
+              v,
+            ),
+          );
           if (a === "toggle")
             return requireRow(
               await one(

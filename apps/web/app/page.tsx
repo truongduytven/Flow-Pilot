@@ -240,6 +240,52 @@ function Workspace() {
         },
     );
   }
+  async function removeWorkflow(row: Dict, fromProject = false) {
+    if (busy || saving) return;
+    const current = row.id === w;
+    const action = fromProject ? "Lưu trữ workflow" : "Xóa workflow";
+    if (
+      !(await ask(
+        action + "?",
+        "Workflow “" +
+          (current ? g.name : row.name) +
+          "” sẽ được lưu trữ và gỡ khỏi danh sách. Lịch chạy và webhook sẽ bị tắt." +
+          (current && dirty ? " Thay đổi chưa lưu sẽ bị mất." : ""),
+        action,
+        true,
+      ))
+    )
+      return;
+    saveState(true);
+    try {
+      await call("archive", {
+        w: row.id,
+        revision: current ? rev : row.draft_revision,
+      });
+      const data = query.setQueryData<Dict>(
+        ["space", project],
+        (old) =>
+          old && {
+            ...old,
+            workflows: old.workflows.filter((v: Dict) => v.id !== row.id),
+            schedules: old.schedules.filter(
+              (s: Dict) => s.workflow_id !== row.id,
+            ),
+          },
+      );
+      if (localStorage.getItem("last") === row.id)
+        localStorage.removeItem("last");
+      if (useEditor.getState().w === row.id) {
+        opened({ draft_graph: templates.blank, draft_revision: 0 });
+        if (data?.workflows.length) await open(data.workflows[0].id, true);
+      }
+    } catch (e) {
+      error(e);
+      void refetch();
+    } finally {
+      saveState(false);
+    }
+  }
   async function removeCollection(collection: Dict, count: number) {
     if (
       !(await ask(
@@ -921,17 +967,31 @@ function Workspace() {
                 <Plus />
               </button>
             </h5>
-            {info.workflows?.map((r: Dict) => (
-              <button
-                className={"full " + (r.id === w ? "sel" : "")}
-                key={r.id}
-                title={r.name}
-                onClick={() => open(r.id)}
-              >
-                <FlowArrow />
-                <span className="ell">{r.name}</span>
-              </button>
-            ))}
+            {!!info.workflows?.length && (
+              <div className="scroll workflows">
+                {info.workflows.map((r: Dict) => (
+                  <div key={r.id} className="row">
+                    <button
+                      className={"full " + (r.id === w ? "sel" : "")}
+                      title={r.name}
+                      onClick={() => open(r.id)}
+                    >
+                      <FlowArrow />
+                      <span className="ell">{r.name}</span>
+                    </button>
+                    <button
+                      className="removeWorkflow"
+                      title={"Xóa workflow " + r.name}
+                      aria-label={"Xóa workflow " + r.name}
+                      disabled={saving || busy}
+                      onClick={() => removeWorkflow(r)}
+                    >
+                      <Trash />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
             <button
               className="full muted"
               onClick={() => modal("Thư viện mẫu")}
@@ -1523,21 +1583,8 @@ function Workspace() {
                 </button>
                 {w && (
                   <button
-                    onClick={async () => {
-                      if (
-                        await ask(
-                          "Lưu trữ workflow?",
-                          "Workflow “" +
-                            g.name +
-                            "” sẽ bị ẩn. Thay đổi chưa lưu sẽ bị mất.",
-                          "Lưu trữ",
-                          true,
-                        )
-                      ) {
-                        await call("archive");
-                        reloadAfterArchive();
-                      }
-                    }}
+                    disabled={saving || busy}
+                    onClick={() => removeWorkflow({ id: w }, true)}
                   >
                     Lưu trữ workflow
                   </button>

@@ -294,3 +294,50 @@ test("Nhập lại không thay endpoint, ca, bước và workflow chưa lưu", a
   await expect(page.locator(".react-flow__node")).toHaveCount(7);
   await expect(library).toHaveCount(0);
 });
+
+test("Xóa workflow trong thanh bên giữ bản nháp khác và xử lý workflow cuối", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByText("Chạy thử hồ sơ bảo hiểm").click();
+  const remove = (name: string) =>
+    page.getByRole("button", { name: "Xóa workflow " + name, exact: true });
+  const confirm = page.getByRole("dialog", { name: "Xóa workflow?" });
+  const accept = confirm.getByRole("button", {
+    name: "Xóa workflow",
+    exact: true,
+  });
+  const create = async () => {
+    await page.getByTitle("Tạo workflow").click();
+    await page
+      .getByRole("button", { name: "Workflow mới", exact: true })
+      .click();
+    await expect(remove("Workflow mới")).toBeVisible();
+  };
+  await create();
+  await remove("Workflow mới").click();
+  await expect(confirm.getByRole("button", { name: "Hủy" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(remove("Workflow mới")).toBeVisible();
+  await remove("Workflow mới").click();
+  await accept.click();
+  const status = page.getByLabel(/Kỳ vọng TC03/);
+  await expect(status).toBeVisible();
+  await create();
+  await page
+    .locator("nav")
+    .getByTitle("Hồ sơ bảo hiểm", { exact: true })
+    .click();
+  await status.fill("202");
+  await remove("Workflow mới").click();
+  await accept.click();
+  await expect(remove("Workflow mới")).toHaveCount(0);
+  await expect(status).toHaveValue("202");
+  await remove("Hồ sơ bảo hiểm").click();
+  await expect(confirm).toContainText("Thay đổi chưa lưu");
+  await accept.click();
+  await expect(page.getByText("Bắt đầu với FlowPilot")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("Bắt đầu với FlowPilot")).toBeVisible();
+  await expect(page.locator(".removeWorkflow")).toHaveCount(0);
+});
