@@ -70,7 +70,7 @@ describe("HTTP thật", () => {
       vi.unstubAllEnvs();
     }
   });
-  it("lưu từng phần, kiểm tra revision và giữ nguyên dữ liệu khác", async () => {
+  function apiSession() {
     const origin = "http://localhost:3000";
     vi.stubGlobal("fpPool", pool);
     vi.stubEnv("APP_ORIGIN", origin);
@@ -89,6 +89,75 @@ describe("HTTP thật", () => {
       expect(res.status, JSON.stringify(body.error)).toBe(status);
       return body;
     };
+    return post;
+  }
+  it("nhập chỉ thêm, xóa đúng bộ sưu tập đã xác nhận, sao lưu giữ nhóm", async () => {
+    const post = apiSession();
+    try {
+      const { p, envs } = await post("init");
+      const e = envs[0].id;
+      const source = "openapi/orders";
+      const endpoint = (key: string, path: string) => ({
+        key: source + "/" + key,
+        method: "GET",
+        path,
+        sample: { note: "old" },
+        scenarios: [],
+      });
+      const a = endpoint("a", "/a"),
+        b = endpoint("b", "/b"),
+        c = endpoint("c", "/c");
+      const preview = async (items: object[], origin = source) => {
+        const data = { p, e, source: origin, items };
+        return { ...data, ...(await post("preview", data)) };
+      };
+      const first = await preview([a, b]);
+      const saved = await post("integrate", first);
+      const old = (await post("list", { p })).integrations[0];
+      const second = await preview([{ ...a, path: "/changed", sample: {} }, c]);
+      expect(second.skipped).toEqual([a.key]);
+      expect((await post("integrate", second)).added).toEqual([c.key]);
+      await post("integrate", second, 409);
+      expect((await post("integrate", await preview([a, b, c]))).added).toEqual(
+        [],
+      );
+      await post(
+        "removeCollection",
+        { p, collection: saved.id, previous: old.source_hash },
+        409,
+      );
+      const other = endpoint("sub/d", "/d");
+      await post("integrate", await preview([other], source + "/sub"));
+      const state = await post("list", { p });
+      expect(state.library.map((i: any) => i.template)).toEqual(
+        expect.arrayContaining([a, b, c, other]),
+      );
+      expect(state.library).toHaveLength(4);
+      const backup = await post("backup");
+      const copy = await post("importBackup", { backup });
+      const restored = await post("list", { p: copy.ids[0] });
+      expect(restored.integrations).toHaveLength(2);
+      expect(restored.library).toHaveLength(4);
+      const previous = state.integrations.find(
+        (i: any) => i.id === saved.id,
+      ).source_hash;
+      await post(
+        "removeCollection",
+        { p: copy.ids[0], collection: saved.id, previous },
+        409,
+      );
+      await post("removeCollection", { p, collection: saved.id, previous });
+      expect(
+        (await post("list", { p })).library.map((i: any) => i.template),
+      ).toEqual([other]);
+      expect((await post("list", { p: copy.ids[0] })).library).toHaveLength(4);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+  it("lưu từng phần, kiểm tra revision và giữ nguyên dữ liệu khác", async () => {
+    const post = apiSession();
     try {
       const { p } = await post("init");
       const row = await post("save", { p, graph: claims });

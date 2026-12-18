@@ -226,3 +226,71 @@ test("Hủy xác nhận chạy không gửi request", async ({ page }) => {
   await expect(approval).toHaveCount(0);
   expect(sent).toEqual([]);
 });
+
+test("Nhập lại không thay endpoint, ca, bước và workflow chưa lưu", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByText("Chạy thử hồ sơ bảo hiểm").click();
+  const status = page.getByLabel(/Kỳ vọng TC03/);
+  await status.fill("202");
+  const library = page.locator("nav .collections");
+  async function upload(doc: object) {
+    await page.getByTitle("Nhập API").click();
+    const dialog = page.getByRole("dialog", { name: "Nhập và xuất" });
+    await dialog
+      .locator('input[type="file"]')
+      .setInputFiles({
+        name: "input.json",
+        mimeType: "application/json",
+        buffer: Buffer.from(JSON.stringify(doc)),
+      });
+    await dialog.getByRole("button", { name: "Xác nhận nhập" }).click();
+    await expect(dialog).toHaveCount(0);
+  }
+  const api = (paths: object) => ({
+    openapi: "3.0.0",
+    info: { title: "demo" },
+    paths,
+  });
+  await upload(
+    api({ "/original": { get: { operationId: "a" } }, "/kept": { get: {} } }),
+  );
+  await expect(library.getByText("/kept")).toBeVisible();
+  await upload(
+    api({ "/changed": { get: { operationId: "a" } }, "/new": { get: {} } }),
+  );
+  await expect(library.getByText("/new")).toBeVisible();
+  await expect(library.getByText("/original")).toBeVisible();
+  await expect(library.getByText("/kept")).toBeVisible();
+  await expect(library.getByText("/changed")).toHaveCount(0);
+  await upload([{ label: "Ca mới", input: { amount: 5 } }]);
+  await expect(page.getByLabel("Kỳ vọng Ca mới")).toBeVisible();
+  await expect(status).toHaveValue("202");
+  await upload({
+    schemaVersion: 1,
+    name: "Workflow nhập thêm",
+    nodes: [],
+    edges: [],
+  });
+  await expect(
+    page.locator("nav").getByText("Workflow nhập thêm"),
+  ).toBeVisible();
+  await expect(status).toHaveValue("202");
+  const remove = page.getByTitle("Xóa bộ sưu tập openapi/demo");
+  await remove.click();
+  await page.getByRole("button", { name: "Hủy", exact: true }).click();
+  await expect(library.getByText("/kept")).toBeVisible();
+  await remove.click();
+  await page
+    .getByRole("button", { name: "Xóa bộ sưu tập", exact: true })
+    .click();
+  await expect(library).toHaveCount(0);
+  await page.getByTitle("Lưu bản nháp").click();
+  await expect(page.getByText("Đã lưu", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(status).toHaveValue("202");
+  await expect(page.getByLabel("Kỳ vọng Ca mới")).toBeVisible();
+  await expect(page.locator(".react-flow__node")).toHaveCount(7);
+  await expect(library).toHaveCount(0);
+});

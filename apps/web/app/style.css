@@ -257,6 +257,17 @@ h5 button {
   min-height: 0;
   min-width: 0;
 }
+.collections {
+  max-height: 32dvh;
+  min-height: 74px;
+}
+.collections .row {
+  padding-left: 8px;
+  font-size: 12px;
+}
+.collections .row button:hover {
+  color: var(--red);
+}
 .library {
   padding: 3px;
 }

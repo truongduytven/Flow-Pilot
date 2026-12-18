@@ -22,6 +22,13 @@ ID p, w, e, v, run tương ứng với project, workflow, environment, version v
 | Dataset, nguồn | dataset nhận p, name, cases. datasetRows nhận p, dataset. preview nhận p, source, items. integrate thêm e, hash, previous từ preview. |
 | Worker | list trả worker, jobs và schedules. schedule nhận p, e, v, cron, timezone. toggle nhận p, v, schedule. |
 
+## Nhập dữ liệu
+
+- `preview` trả `skipped` gồm các khóa endpoint đã tồn tại trong dự án. `integrate` chỉ chèn khóa mới, trả `added` và giữ nguyên các mục trùng hoặc vắng mặt trong file. Hãy gửi lại `hash` và `previous` từ lần xem trước. Khi gặp 409, xem trước lại dữ liệu.
+- `removeCollection` nhận `p`, `collection` (ID bộ sưu tập) và `previous` (giá trị `source_hash` từ danh sách). Chỉ xóa bộ sưu tập và các mẫu gắn đúng ID đó. Các bước đã thêm vào workflow vẫn dùng cấu hình riêng.
+- `importWorkflow` nhận `p` và `pack` gồm `schemaVersion`, `graph`, `environments`. Tạo workflow và môi trường mới trong cùng một giao dịch. Nếu đang sửa bản nháp chưa lưu, giao diện giữ bản nháp đang mở.
+- Khi nhập dataset, các ca mới được thêm vào cuối workflow đang mở. Nếu tổng vượt 500 ca, thao tác dừng và các ca cũ vẫn còn. Khi chưa mở workflow, giao diện lưu dataset riêng.
+
 ## Cập nhật từng phần
 
 Giao diện dùng các action sau trên `POST /api/v1`. Khi tạo mới hoặc sao chép, giao diện vẫn gửi toàn bộ graph bằng `save`. Nếu bản nháp chưa đổi, nút lưu không gửi yêu cầu ghi.

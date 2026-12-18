@@ -14,7 +14,7 @@
 ## Giới hạn và phần cần kiểm chứng trước khi vận hành
 
 - [ ] Máy phát triển dùng PostgreSQL cài sẵn. Chưa chạy Docker Compose, Dockerfile worker, GitHub Actions hay deploy Vercel. Chưa kiểm tra failover DB, worker trên mạng cloud, gửi email hoặc Telegram thật.
-- [ ] Chưa có file archive MockForge thật và chưa gọi dịch vụ bên ngoài. Đồng bộ file áp dụng cho workflow đang mở. Import OpenAPI, Postman và Bruno hỗ trợ tập con. Mẫu cURL, fetch, Axios cần điền biến, query và scenario. Bruno nhiều request dùng các block nối tiếp. Dùng FlowPilot JSON và CLI để giữ đủ logic.
+- [ ] Chưa có file archive MockForge thật và chưa gọi dịch vụ bên ngoài. Nhập file chỉ bổ sung mục mới vào thư viện và thêm các bước được chọn vào workflow đang mở. Import OpenAPI, Postman và Bruno hỗ trợ tập con. Mẫu cURL, fetch, Axios cần điền biến, query và scenario. Bruno nhiều request dùng các block nối tiếp. Dùng FlowPilot JSON và CLI để giữ đủ logic.
 - [ ] File node đọc hàng dataset đã nhập. Report node tổng hợp trong phiên, xuất file thủ công. Schedule và Webhook cấu hình ở cấp version. Nhóm trên canvas hiện dùng nhãn nhóm. Chưa kiểm tra toàn bộ thao tác mapping bằng kéo thả, XLSX và multipart với tệp thật.
 - [ ] Lịch sử DB chỉ có metadata và phép kiểm tra đã lọc, không lưu trích đoạn body. Xem và so sánh body chỉ trong phiên. Không phục hồi phần bị che nếu chưa nhập lại. Không có dịch vụ chạy trực tiếp từ xa trên máy người dùng.
 - [ ] Fixture customers lưu tạm trong bộ nhớ tiến trình, TTL 5 phút. Dùng một instance hoặc fixture cục bộ khi chạy CRUD. Không dựa vào bộ nhớ dùng chung giữa các instance serverless.

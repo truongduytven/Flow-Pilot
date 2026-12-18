@@ -31,6 +31,7 @@ BEGIN
     public.usage_counters, public.workflows, public.workspace_sessions
   TO flowpilot_runtime;
 
+  GRANT DELETE ON public.integrations TO flowpilot_runtime;
   GRANT SELECT, INSERT, DELETE ON public.request_templates TO flowpilot_runtime;
   GRANT SELECT ON public.webhook_triggers TO flowpilot_runtime;
 END

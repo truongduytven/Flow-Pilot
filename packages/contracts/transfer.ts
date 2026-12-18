@@ -150,25 +150,28 @@ export function template(i: Item) {
     scenarios: i.scenarios.map((s) => ({ slug: s.slug, status: s.status })),
   };
 }
-export function sync(g: Graph, items: Item[], source: string) {
-  return g.nodes.map((n) => {
-    const k = n.config.sourceKey;
-    if (!k?.startsWith(source + "/")) return n;
-    const item = items.find((i) => i.key === k);
-    return {
-      ...n,
-      config: item
-        ? {
-            ...n.config,
-            method: item.method,
-            path: template(item).path,
-            scenarios: template(item).scenarios,
-            removed: false,
-          }
-        : { ...n.config, removed: true },
-    };
-  });
+export function appendTemplates(g: Graph, items: Item[]) {
+  const keys = new Set(g.nodes.map((n) => n.config.sourceKey));
+  const nodes = [...g.nodes];
+  const x = Math.max(0, ...nodes.map((n) => n.position.x)) + 260;
+  let y = 80;
+  for (const item of items) {
+    if (keys.has(item.key)) continue;
+    keys.add(item.key);
+    const id = crypto.randomUUID(),
+      type = item.key.startsWith("mock/") ? "mockforge" : "http";
+    nodes.push({
+      id,
+      key: type + "_" + id.slice(0, 8),
+      type,
+      config: template(item),
+      position: { x, y },
+    });
+    y += 156;
+  }
+  return nodes;
 }
+
 export function snippets(c: Dict, base: string) {
   c = {
     ...c,

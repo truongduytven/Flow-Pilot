@@ -9,17 +9,16 @@ import {
   report,
   type Dict,
   type Env,
-  type Graph,
   type Report,
 } from "../../../packages/contracts";
 import {
   collection,
-  template,
+  appendTemplates,
+  type Item,
   exportCollection,
-  sync,
 } from "../../../packages/contracts/transfer";
-import { diff, format } from "../../../packages/engine/report";
-import { addNode } from "./Canvas";
+import { format } from "../../../packages/engine/report";
+
 import { dataset } from "./files";
 import { download, pretty, useEditor } from "./store";
 import { Json } from "./Inspector";
@@ -29,7 +28,7 @@ type Props = {
   info: Dict;
   result?: Report;
   loadReport: (r: Report) => void;
-  create: (g: Graph) => Promise<void>;
+  imported: (row: Dict) => void;
   refresh: () => void;
   close: () => void;
   error: (e: any) => void;
@@ -40,18 +39,21 @@ export function Transfer({
   info,
   result,
   loadReport,
-  create,
+  imported,
   refresh,
   close,
   error,
 }: Props) {
-  const { g, edit } = useEditor(),
+  const { g, w, edit } = useEditor(),
     [preview, show] = useState<Dict>(),
     [raw, text] = useState(""),
     [index, pick] = useState(0),
     [checked, choose] = useState<number[]>([]);
   const [keep, save] = useState(false);
+  const [pending, setPending] = useState(false);
   async function parseFile(file: File) {
+    show(undefined);
+    setPending(true);
     try {
       if (file.size > 800000) throw Error("File vượt 800 KB");
       if (/\.(xlsx|csv)$/i.test(file.name)) {
@@ -76,7 +78,11 @@ export function Transfer({
         }
         if (x.nodes) {
           show({
-            pack: { graph: graph.parse(publicOnly(x)), environments: {} },
+            pack: {
+              schemaVersion: 1,
+              graph: graph.parse(publicOnly(x)),
+              environments: {},
+            },
           });
           return;
         }
@@ -88,74 +94,89 @@ export function Transfer({
       await read(s);
     } catch (e) {
       error(e);
+    } finally {
+      setPending(false);
     }
   }
   async function read(s: string, envId?: string) {
+    setPending(true);
     try {
       const data = collection(s, envId),
         p = await call("preview", data);
-      const prev = info.library
-        .filter((i: Dict) => i.source_key.startsWith(data.source + "/"))
-        .map((i: Dict) => i.template);
-      show({ ...data, ...p, diff: diff(prev, data.items), envId });
+      show({ ...data, ...p, envId });
       pick(0);
-      choose(data.items.map((_, i) => i));
+      const additions = data.items.flatMap((item, i) =>
+        !p.skipped.includes(item.key) &&
+        !g.nodes.some((n) => n.config.sourceKey === item.key)
+          ? [i]
+          : [],
+      );
+      choose(w && g.nodes.length + additions.length <= 150 ? additions : []);
     } catch (e) {
+      show(undefined);
       error(e);
+    } finally {
+      setPending(false);
     }
   }
   async function commit() {
+    if (!preview || pending) return;
+    setPending(true);
     try {
-      if (!preview) return;
       if (preview.backup) {
         await call("importBackup", { backup: preview.backup });
       } else if (preview.pack) {
-        for (const v of Object.values<Env>(preview.pack.environments))
-          if (v.kind !== "fixture")
-            await call("environment", { env: v, e: undefined });
-        await create(preview.pack.graph);
+        imported(await call("importWorkflow", { pack: preview.pack }));
       } else if (preview.result) loadReport(preview.result);
       else if (preview.cases) {
-        if (keep)
+        const cases = [...g.cases, ...preview.cases];
+        if (w) {
+          if (cases.length > 500)
+            throw Error("Tổng số ca vượt 500. Hãy nhập vào workflow khác.");
+          graph.parse(publicOnly({ ...g, cases }));
+        }
+        if (!w || keep)
           await call("dataset", {
             cases: preview.cases,
             name: "Dataset " + new Date().toLocaleString("vi"),
           });
-        edit({ cases: preview.cases });
+        if (w && useEditor.getState().g === g) edit({ cases });
       } else {
+        const nodes = appendTemplates(
+          g,
+          preview.items.filter((_: Item, i: number) => checked.includes(i)),
+        );
+        if (nodes.length > 150)
+          throw Error("Workflow vượt 150 bước. Hãy bỏ chọn bớt bước.");
+        if (nodes.length > g.nodes.length)
+          graph.parse(publicOnly({ ...g, nodes }));
         await call("integrate", {
           items: preview.items,
           source: preview.source,
           hash: preview.hash,
           previous: preview.previous,
         });
-        edit({ nodes: sync(g, preview.items, preview.source) });
-        preview.items.forEach((i: any, j: number) => {
-          if (
-            checked.includes(j) &&
-            !g.nodes.some((n) => n.config.sourceKey === i.key)
-          )
-            addNode(
-              preview.source.startsWith("mock/") ? "mockforge" : "http",
-              template(i),
-            );
-        });
+        if (w && nodes.length > g.nodes.length && useEditor.getState().g === g)
+          edit({ nodes });
       }
       refresh();
       close();
     } catch (e) {
       error(e);
+    } finally {
+      setPending(false);
     }
   }
   return (
     <>
-      <h4>Nhập hoặc đồng bộ từ file</h4>
+      <h4>Nhập từ file</h4>
       <p>
         FlowPilot, MockForge, OpenAPI, Postman, Bruno, báo cáo JSON hoặc dataset
         CSV, JSON, XLSX. Chỉ nhập dữ liệu giả.
       </p>
       <input
         type="file"
+        disabled={pending}
         accept=".json,.yaml,.yml,.bru,.csv,.xlsx"
         onChange={(e) => {
           if (e.target.files?.[0]) void parseFile(e.target.files[0]);
@@ -168,7 +189,10 @@ export function Transfer({
               <b>{preview.source}</b>
               <p>{preview.notes.join(" ")}</p>
               {!!preview.envs.length && (
-                <select onChange={(e) => read(raw, e.target.value)}>
+                <select
+                  disabled={pending}
+                  onChange={(e) => read(raw, e.target.value)}
+                >
                   {preview.envs.map((v: Dict) => (
                     <option key={v.id} value={v.id}>
                       {v.name}
@@ -180,6 +204,13 @@ export function Transfer({
                 <div key={i.key} className="row">
                   <input
                     type="checkbox"
+                    aria-label={"Thêm bước " + i.method + " " + i.path}
+                    disabled={
+                      pending ||
+                      !w ||
+                      preview.skipped.includes(i.key) ||
+                      g.nodes.some((n) => n.config.sourceKey === i.key)
+                    }
                     checked={checked.includes(j)}
                     onChange={() =>
                       choose(
@@ -192,33 +223,53 @@ export function Transfer({
                   <button onClick={() => pick(j)}>
                     {i.method} {i.path}
                   </button>
+                  {preview.skipped.includes(i.key) && (
+                    <small>Đã có · giữ nguyên</small>
+                  )}
                 </div>
               ))}
               <pre>{pretty(preview.items[index])}</pre>
-              <h4>Thay đổi</h4>
-              <pre>{preview.diff.join("\n") || "Không có thay đổi"}</pre>
               <p>
-                Đồng bộ toàn bộ thư viện và thêm các bước đã chọn. Template phản
-                hồi chỉ dùng xem trước.
+                Thêm {preview.items.length - preview.skipped.length} endpoint
+                vào thư viện. Giữ nguyên {preview.skipped.length} mục trùng và
+                tất cả mục cũ.
+                {w && " Đánh dấu để thêm bước vào workflow hiện tại."}
               </p>
             </>
           ) : preview.cases ? (
             <>
-              <b>{preview.cases.length} hàng</b>
+              <b>
+                {w ? "Thêm vào cuối danh sách ca" : "Lưu thành dataset mới"} ·{" "}
+                {preview.cases.length} hàng
+              </b>
               <pre>{pretty(preview.cases.slice(0, 3))}</pre>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={keep}
-                  onChange={(e) => save(e.target.checked)}
-                />{" "}
-                Lưu dataset mẫu riêng
-              </label>
+              {w && (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={keep}
+                    onChange={(e) => save(e.target.checked)}
+                  />{" "}
+                  Lưu dataset mẫu riêng
+                </label>
+              )}
             </>
           ) : (
-            <pre>{pretty(preview).slice(0, 1500)}</pre>
+            <>
+              {preview.pack && (
+                <p>Tạo workflow mới. Bản nháp chưa lưu sẽ vẫn mở.</p>
+              )}
+              <pre>{pretty(preview).slice(0, 1500)}</pre>
+            </>
           )}
-          <button className="primary" onClick={commit}>
+          <button
+            className="primary"
+            disabled={
+              pending ||
+              (preview.items && preview.skipped.length === preview.items.length)
+            }
+            onClick={commit}
+          >
             Xác nhận nhập
           </button>
         </>
@@ -226,6 +277,7 @@ export function Transfer({
       {info.datasets.map((d: Dict) => (
         <button
           key={d.id}
+          disabled={pending}
           onClick={async () => {
             const { items } = await call("datasetRows", { dataset: d.id });
             show({

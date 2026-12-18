@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { type DB, rows, one } from "./client";
+import { type DB, rows, one, hash } from "./client";
 import { createProject, addEnv, envData, save } from "./workspace";
 import {
   graph,
@@ -27,13 +27,14 @@ export const backup = z.object({
           .array(
             z.object({
               key: z.string().max(300),
+              source: title.optional(),
               method: z.enum(methods),
               path: z.string().max(500),
               sample: obj,
               scenarios: z.array(obj).max(50),
             }),
           )
-          .max(150),
+          .max(3000),
       }),
     )
     .min(1)
@@ -64,10 +65,11 @@ export async function archive(db: DB, workspace: string) {
     const library = (
       await rows(
         db,
-        "select template from request_templates where project_id=$1",
+        `select t.template,i.origin from request_templates t left join integrations i
+          on i.id=t.integration_id and i.project_id=t.project_id where t.project_id=$1`,
         id,
       )
-    ).map((i) => i.template);
+    ).map((i) => (i.origin ? { ...i.template, source: i.origin } : i.template));
     const datasets = await rows(
       db,
       `select d.name,jsonb_agg(jsonb_build_object('label',r.label,'input',r.input,'expected',r.expected) order by r.row_no) as cases from datasets d join dataset_rows r on r.dataset_id=d.id where d.project_id=$1 group by d.id`,
@@ -99,11 +101,32 @@ export async function importArchive(
       if (env.kind !== "fixture") await addEnv(db, p, env);
     }
     for (const g of item.workflows) await save(db, p, g);
-    for (const t of item.library)
+    const sources = new Map<string, string>();
+    for (const { source, ...t } of item.library) {
+      if (source && !sources.has(source)) {
+        const integration = await one(
+          db,
+          `insert into integrations(project_id,environment_id,provider,origin,source_version,source_hash)
+           select project_id,id,'file',$2,1,$3 from environments where project_id=$1 and kind='fixture' returning id`,
+          p,
+          source,
+          hash([p, source]),
+        );
+        sources.set(source, integration.id);
+      }
       await db.query(
-        "insert into request_templates(project_id,source_key,method,path,template,scenario_metadata) values($1,$2,$3,$4,$5,$6)",
-        [p, t.key, t.method, t.path, t, JSON.stringify(t.scenarios)],
+        "insert into request_templates(project_id,integration_id,source_key,method,path,template,scenario_metadata) values($1,$2,$3,$4,$5,$6,$7)",
+        [
+          p,
+          source ? sources.get(source) : null,
+          t.key,
+          t.method,
+          t.path,
+          t,
+          JSON.stringify(t.scenarios),
+        ],
       );
+    }
     for (const d of item.datasets) {
       const row = await one(
         db,

@@ -1,3 +1,7 @@
+import {
+  importCollection,
+  removeCollection,
+} from "../../../../../packages/db/src/collections";
 import { updateDraft } from "../../../../../packages/db/src/draft";
 import { workerReady } from "./worker";
 import { archive, importArchive } from "../../../../../packages/db/src/archive";
@@ -31,6 +35,7 @@ import {
 import { compile } from "../../../../../packages/engine/compile";
 import {
   graph,
+  bundle,
   environment,
   origin,
   publicOnly,
@@ -178,6 +183,13 @@ export async function POST(req: NextRequest) {
             [p, w()],
           );
           return {};
+        case "importWorkflow": {
+          const pack = bundle.parse(publicOnly(b.pack));
+          for (const env of Object.values(pack.environments)) {
+            if (env.kind !== "fixture") await addEnv(db, p, envOf(env));
+          }
+          return save(db, p, pack.graph);
+        }
         case "updateDraft":
           return updateDraft(db, p, w(), num.parse(b.revision), b.changes);
         case "save":
@@ -342,48 +354,22 @@ export async function POST(req: NextRequest) {
               .min(1)
               .max(150)
               .parse(publicOnly(b.items)),
-            source = name.parse(b.source),
-            digest = hash(items);
-          if (new Set(items.map((i) => i.key)).size !== items.length)
-            throw new Fault("Trùng endpoint. Chọn lại nguồn.");
-          const old = await one(
-            db,
-            "select * from integrations where project_id=$1 and provider='file' and origin=$2 for update",
-            p,
-            source,
-          );
-          if (a === "preview")
-            return { hash: digest, previous: old?.source_hash || "" };
-          if (b.hash !== digest || b.previous !== (old?.source_hash || ""))
-            throw new Fault("Nguồn đã thay đổi", 409);
+            source = name.parse(b.source);
+          if (a === "preview") return importCollection(db, p, source, items);
           await envRow();
-          const integration = await one(
-            db,
-            `insert into integrations(project_id,environment_id,provider,origin,source_version,source_hash) values($1,$2,'file',$3,1,$4) on conflict(project_id,provider,origin) do update set source_hash=excluded.source_hash,synced_at=now() returning id`,
-            p,
-            e(),
-            source,
-            digest,
-          );
-          await db.query(
-            "delete from request_templates where project_id=$1 and (integration_id=$2 or (integration_id is null and starts_with(source_key,$3)))",
-            [p, integration.id, source + "/"],
-          );
-          for (const i of items)
-            await db.query(
-              "insert into request_templates(project_id,integration_id,source_key,method,path,template,scenario_metadata) values($1,$2,$3,$4,$5,$6,$7)",
-              [
-                p,
-                integration.id,
-                i.key,
-                i.method,
-                i.path,
-                i,
-                JSON.stringify(i.scenarios),
-              ],
-            );
-          return integration;
+          return importCollection(db, p, source, items, {
+            environment: e(),
+            hash: b.hash,
+            previous: b.previous,
+          });
         }
+        case "removeCollection":
+          return removeCollection(
+            db,
+            p,
+            id.parse(b.collection),
+            z.string().min(1).parse(b.previous),
+          );
         case "schedule":
         case "toggle": {
           const v = id.parse(b.v);

@@ -21,7 +21,11 @@ import {
   adapter,
 } from "../packages/engine";
 import { format, diff, metadata } from "../packages/engine/report";
-import { collection, sync, template } from "../packages/contracts/transfer";
+import {
+  collection,
+  appendTemplates,
+  template,
+} from "../packages/contracts/transfer";
 import { signed } from "../apps/worker/jobs";
 import { notify, permittedAddress } from "../apps/worker/network";
 import { createHmac } from "node:crypto";
@@ -254,8 +258,15 @@ describe("graph", () => {
     expect(data.items[0].scenarios[0].body).toBe("{{uuid}}");
     const g = structuredClone(claims);
     g.nodes[1].config = template(data.items[0]);
-    expect(sync(g, data.items, data.source)[1].id).toBe("claim");
-    expect(sync(g, [], data.source)[1].config.removed).toBe(true);
+    g.nodes[1].config.path = "/custom";
+    const before = structuredClone(g.nodes);
+    expect(appendTemplates(g, data.items)).toEqual(before);
+    expect(appendTemplates(g, [])).toEqual(before);
+    const next = appendTemplates(g, [
+      { ...data.items[0], key: "mock/test/dev/y" },
+    ]);
+    expect(next.slice(0, -1)).toEqual(before);
+    expect(next.at(-1)?.config.path).toBe("/claims");
     expect(
       diff([{ id: 1, t: 2 }, { id: 2 }], [{ id: 2 }, { id: 1 }], ["t"], "id"),
     ).toEqual([]);

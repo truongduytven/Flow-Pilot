@@ -240,6 +240,30 @@ function Workspace() {
         },
     );
   }
+  async function removeCollection(collection: Dict, count: number) {
+    if (
+      !(await ask(
+        "Xóa bộ sưu tập?",
+        "Xóa " +
+          count +
+          " endpoint của “" +
+          collection.origin +
+          "” khỏi thư viện. Các bước trong workflow vẫn được giữ nguyên.",
+        "Xóa bộ sưu tập",
+        true,
+      ))
+    )
+      return;
+    try {
+      await call("removeCollection", {
+        collection: collection.id,
+        previous: collection.source_hash,
+      });
+      await refetch();
+    } catch (e) {
+      error(e);
+    }
+  }
   async function create(data: Graph) {
     if (!(await check())) return;
     try {
@@ -733,6 +757,17 @@ function Workspace() {
         {message && <button onClick={() => start(true)}>Về thư viện</button>}
       </main>
     );
+  const collections = [
+    ...(info.integrations || []),
+    { id: null, origin: "Từ bản sao lưu" },
+  ]
+    .map((collection: Dict) => ({
+      collection,
+      items: (info.library || []).filter(
+        (item: Dict) => item.integration_id === collection.id,
+      ),
+    }))
+    .filter(({ items }) => items.length);
   const tools = (
     <>
       <button
@@ -910,22 +945,47 @@ function Workspace() {
                 <Plus />
               </button>
             </h5>
-            {info.library?.map(({ template: i }: Dict) => (
-              <button
-                className="full"
-                key={i.key}
-                disabled={!w}
-                onClick={() =>
-                  addNode(
-                    i.key.startsWith("mock/") ? "mockforge" : "http",
-                    template(i),
-                  )
-                }
-              >
-                <b className="green mono">{i.method}</b>
-                <span className="ell">{i.path}</span>
-              </button>
-            ))}
+            {!!info.library?.length && (
+              <div className="scroll collections">
+                {collections.map(({ collection, items }) => (
+                  <section key={collection.id}>
+                    <div className="row">
+                      <strong className="ell" title={collection.origin}>
+                        {collection.origin}
+                      </strong>
+                      <span className="spacer" />
+                      <small>{items.length}</small>
+                      {collection.id && (
+                        <button
+                          title={"Xóa bộ sưu tập " + collection.origin}
+                          onClick={() =>
+                            removeCollection(collection, items.length)
+                          }
+                        >
+                          <Trash />
+                        </button>
+                      )}
+                    </div>
+                    {items.map(({ template: i }: Dict) => (
+                      <button
+                        className="full"
+                        key={i.key}
+                        disabled={!w}
+                        onClick={() =>
+                          addNode(
+                            i.key.startsWith("mock/") ? "mockforge" : "http",
+                            template(i),
+                          )
+                        }
+                      >
+                        <b className="green mono">{i.method}</b>
+                        <span className="ell">{i.path}</span>
+                      </button>
+                    ))}
+                  </section>
+                ))}
+              </div>
+            )}
             {!info.library?.length && (
               <button
                 className="full muted"
@@ -1540,7 +1600,18 @@ function Workspace() {
                 env={env}
                 error={error}
                 close={close}
-                create={create}
+                imported={(row) => {
+                  cacheWorkflow(row);
+                  const current = useEditor.getState();
+                  if (
+                    !busy &&
+                    !record &&
+                    current.w === w &&
+                    current.saved === JSON.stringify(current.g)
+                  )
+                    opened(row);
+                  else msg("Đã thêm workflow mới. Bản nháp hiện tại vẫn mở.");
+                }}
                 refresh={refetch}
                 loadReport={(r) => {
                   report(r);

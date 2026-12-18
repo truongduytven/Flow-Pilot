@@ -8,6 +8,8 @@ Chọn path GET vô hại do chủ hệ thống cung cấp, chỉ bấm **Thử 
 
 ## Import
 
-Trong **Nhập và xuất**, chọn JSON v1. Mỗi archive chứa một project. Chọn môi trường, xem endpoint và preview, đánh dấu node cần thêm. Đồng bộ bằng nhập lại file. Nguồn được xác định qua slug project, slug môi trường và ID route. Giữ key, vị trí, dây, mapping và assertion của endpoint trùng. Endpoint biến mất bị đánh dấu lỗi khi đồng bộ workflow đang mở. Đổi slug tạo nguồn mới.
+Trong **Nhập và xuất**, chọn JSON v1. Mỗi archive chứa một project. Chọn môi trường và xem trước các endpoint. FlowPilot dùng slug project, slug môi trường và ID route để nhận diện từng mục. Khi nhập lại, chỉ endpoint mới được thêm vào thư viện. Các mục đã có và các bước trong workflow được giữ nguyên kể cả khi file thay đổi hoặc thiếu endpoint. Đánh dấu để thêm bước mới vào workflow rồi lưu nháp.
+
+Để xóa một bộ sưu tập, chọn biểu tượng thùng rác cạnh tên bộ sưu tập và xác nhận. Các bước đã đưa vào workflow vẫn còn. Bạn có thể nhập lại file sau khi xóa để tạo lại bộ sưu tập từ đầu.
 
 Đã đối chiếu bản local của [Mock-Forge-API](https://github.com/truongduytven/Mock-Forge-API) tại commit `caf822bbcdf6221db66afb2405d0bb342d3822b0`. Hàm archive trong src/lib/transfer.ts ghi schemaVersion và project. Model định nghĩa envs, routes, sample, configs theo ID môi trường và cases với slug, status, min, max, body, template. Template phản hồi chỉ để xem. Kiểm thử bằng dữ liệu tổng hợp theo exporter và fixture cục bộ. Chưa chạy lên MockForge bên ngoài hoặc đối chiếu file export thật.
