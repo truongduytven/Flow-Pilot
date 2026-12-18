@@ -52,8 +52,11 @@ const item = z.object({
   scenarios: z.array(obj).max(50),
 });
 export async function POST(req: NextRequest) {
-  const host = process.env.APP_ORIGIN || req.nextUrl.origin;
+  const host = (process.env.APP_ORIGIN || req.nextUrl.origin)
+    .trim()
+    .replace(/\/$/, "");
   if (
+    !/^https?:\/\//.test(host) ||
     req.headers.get("origin") !== host ||
     !req.headers.get("content-type")?.startsWith("application/json")
   )

@@ -18,6 +18,8 @@ import { freeze, createExecution, append } from "../packages/db/src/execution";
 import { cleanup } from "../packages/db/src/cleanup";
 import { claim, tick, webhook } from "../apps/worker/jobs";
 import { createHmac, randomUUID } from "node:crypto";
+import { NextRequest } from "next/server";
+import { POST } from "../apps/web/app/api/v1/route";
 const httpServer = server(),
   pool = new Pool({ connectionString: target("test").connectionString }),
   env = { ...fixture };
@@ -40,6 +42,33 @@ afterAll(async () => {
   vi.unstubAllEnvs();
 });
 describe("HTTP thật", () => {
+  it("init chấp nhận APP_ORIGIN có dấu / cuối và vẫn chặn origin khác", async () => {
+    const origin = "https://flowpilot.example";
+    const init = (from: string) =>
+      POST(
+        new NextRequest(origin + "/api/v1", {
+          method: "POST",
+          headers: { origin: from, "content-type": "application/json" },
+          body: JSON.stringify({ action: "init" }),
+        }),
+      );
+    vi.stubGlobal("fpPool", pool);
+    vi.stubEnv("WORKER_ENABLED", "false");
+    try {
+      for (const configured of [origin, origin + "/", undefined]) {
+        vi.stubEnv("APP_ORIGIN", configured);
+        const res = await init(origin);
+        expect(res.status).toBe(200);
+        expect((await res.json()).envs[0].base).toBe(
+          origin + "/fixtures/mock/insurance/dev",
+        );
+        expect((await init(origin + ".other.example")).status).toBe(403);
+      }
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
   it("5 ca, key sai, header từng request, DEV", async () => {
     const send = adapter(),
       headers: any[] = [],

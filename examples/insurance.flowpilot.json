@@ -1,0 +1,380 @@
+{
+  "schemaVersion": 1,
+  "graph": {
+    "schemaVersion": 1,
+    "name": "Bồi thường · Tạo và tra cứu hồ sơ",
+    "nodes": [
+      {
+        "id": "start",
+        "key": "start",
+        "type": "start",
+        "name": "Bắt đầu",
+        "position": {
+          "x": 0,
+          "y": 160
+        },
+        "config": {}
+      },
+      {
+        "id": "claim",
+        "key": "claim",
+        "type": "mockforge",
+        "name": "Gửi hồ sơ",
+        "position": {
+          "x": 248,
+          "y": 160
+        },
+        "config": {
+          "headers": {},
+          "query": {},
+          "timeoutMs": 15000,
+          "retries": 0,
+          "method": "POST",
+          "path": "/claims",
+          "body": "{{input}}",
+          "scenario": "{{case.scenario}}"
+        }
+      },
+      {
+        "id": "verify",
+        "key": "verify",
+        "type": "assert",
+        "name": "Đối chiếu kết quả",
+        "position": {
+          "x": 496,
+          "y": 160
+        },
+        "config": {
+          "response": "claim",
+          "expected": "{{case.expected}}"
+        }
+      },
+      {
+        "id": "created",
+        "key": "created",
+        "type": "if",
+        "name": "Đã tạo hồ sơ?",
+        "position": {
+          "x": 744,
+          "y": 160
+        },
+        "config": {
+          "left": "{{claim.status}}",
+          "op": "eq",
+          "right": 201
+        }
+      },
+      {
+        "id": "lookup",
+        "key": "lookup",
+        "type": "mockforge",
+        "name": "Tra cứu theo ID",
+        "position": {
+          "x": 992,
+          "y": 48
+        },
+        "config": {
+          "headers": {},
+          "query": {},
+          "timeoutMs": 15000,
+          "retries": 0,
+          "method": "GET",
+          "path": "/claims/{{claim.body.data.id}}",
+          "scenario": ""
+        }
+      },
+      {
+        "id": "match",
+        "key": "match",
+        "type": "assert",
+        "name": "Khớp ID và trạng thái",
+        "position": {
+          "x": 1240,
+          "y": 48
+        },
+        "config": {
+          "response": "lookup",
+          "expected": {
+            "status": 200,
+            "body.success": true,
+            "body.code": "CLAIM_FOUND",
+            "body.data.id": "{{claim.body.data.id}}",
+            "body.data.status": "{{claim.body.data.status}}"
+          }
+        }
+      },
+      {
+        "id": "done",
+        "key": "done",
+        "type": "end",
+        "name": "Đã đối chiếu hồ sơ",
+        "position": {
+          "x": 1488,
+          "y": 48
+        },
+        "config": {}
+      },
+      {
+        "id": "rejected",
+        "key": "rejected",
+        "type": "end",
+        "name": "Đã đối chiếu lỗi",
+        "position": {
+          "x": 992,
+          "y": 276
+        },
+        "config": {}
+      }
+    ],
+    "edges": [
+      {
+        "id": "edge0",
+        "source": "start",
+        "target": "claim",
+        "port": "next"
+      },
+      {
+        "id": "edge1",
+        "source": "claim",
+        "target": "verify",
+        "port": "next"
+      },
+      {
+        "id": "edge2",
+        "source": "verify",
+        "target": "created",
+        "port": "next"
+      },
+      {
+        "id": "edge3",
+        "source": "created",
+        "target": "lookup",
+        "port": "true"
+      },
+      {
+        "id": "edge4",
+        "source": "created",
+        "target": "rejected",
+        "port": "false"
+      },
+      {
+        "id": "edge5",
+        "source": "lookup",
+        "target": "match",
+        "port": "next"
+      },
+      {
+        "id": "edge6",
+        "source": "match",
+        "target": "done",
+        "port": "next"
+      }
+    ],
+    "cases": [
+      {
+        "label": "TC01 · Hồ sơ hợp lệ",
+        "input": {
+          "policyNo": "DEMO-101",
+          "amount": 1250000
+        },
+        "expected": {
+          "status": 201,
+          "body.success": true,
+          "body.code": "CLAIM_CREATED",
+          "body.data.id": {
+            "op": "type",
+            "value": "string"
+          },
+          "body.data.status": "PENDING",
+          "body.data.policyNo": "DEMO-101",
+          "body.data.amount": 1250000,
+          "body.data.currency": "VND"
+        },
+        "enabled": true,
+        "scenario": ""
+      },
+      {
+        "label": "TC02 · Tối thiểu 1 đồng",
+        "input": {
+          "policyNo": "DEMO-102",
+          "amount": 1
+        },
+        "expected": {
+          "status": 201,
+          "body.success": true,
+          "body.code": "CLAIM_CREATED",
+          "body.data.id": {
+            "op": "type",
+            "value": "string"
+          },
+          "body.data.status": "PENDING",
+          "body.data.policyNo": "DEMO-102",
+          "body.data.amount": 1,
+          "body.data.currency": "VND"
+        },
+        "enabled": true,
+        "scenario": ""
+      },
+      {
+        "label": "TC03 · Đúng hạn mức 5 triệu",
+        "input": {
+          "policyNo": "DEMO-103",
+          "amount": 5000000
+        },
+        "expected": {
+          "status": 201,
+          "body.success": true,
+          "body.code": "CLAIM_CREATED",
+          "body.data.id": {
+            "op": "type",
+            "value": "string"
+          },
+          "body.data.status": "PENDING",
+          "body.data.policyNo": "DEMO-103",
+          "body.data.amount": 5000000,
+          "body.data.currency": "VND"
+        },
+        "enabled": true,
+        "scenario": ""
+      },
+      {
+        "label": "TC04 · Vượt hạn mức 1 đồng",
+        "input": {
+          "policyNo": "DEMO-104",
+          "amount": 5000001
+        },
+        "expected": {
+          "status": 422,
+          "body.success": false,
+          "body.code": "LIMIT_EXCEEDED"
+        },
+        "enabled": true,
+        "scenario": ""
+      },
+      {
+        "label": "TC05 · Thiếu mã hợp đồng",
+        "input": {
+          "amount": 200000
+        },
+        "expected": {
+          "status": 422,
+          "body.success": false,
+          "body.code": "POLICY_REQUIRED"
+        },
+        "enabled": true,
+        "scenario": ""
+      },
+      {
+        "label": "TC06 · Thiếu số tiền",
+        "input": {
+          "policyNo": "DEMO-106"
+        },
+        "expected": {
+          "status": 422,
+          "body.success": false,
+          "body.code": "AMOUNT_REQUIRED"
+        },
+        "enabled": true,
+        "scenario": ""
+      },
+      {
+        "label": "TC07 · Số tiền bằng 0",
+        "input": {
+          "policyNo": "DEMO-107",
+          "amount": 0
+        },
+        "expected": {
+          "status": 422,
+          "body.success": false,
+          "body.code": "INVALID_AMOUNT"
+        },
+        "enabled": true,
+        "scenario": ""
+      },
+      {
+        "label": "TC08 · Số tiền âm",
+        "input": {
+          "policyNo": "DEMO-108",
+          "amount": -1
+        },
+        "expected": {
+          "status": 422,
+          "body.success": false,
+          "body.code": "INVALID_AMOUNT"
+        },
+        "enabled": true,
+        "scenario": ""
+      },
+      {
+        "label": "TC09 · HTTP 200 nhưng hợp đồng bị khóa",
+        "input": {
+          "policyNo": "DEMO-LOCK",
+          "amount": 150000
+        },
+        "expected": {
+          "status": 200,
+          "body.success": false,
+          "body.code": "POLICY_LOCKED"
+        },
+        "enabled": true,
+        "scenario": ""
+      },
+      {
+        "label": "TC10 · Hồ sơ trùng",
+        "input": {
+          "policyNo": "DEMO-DUP",
+          "amount": 750000
+        },
+        "expected": {
+          "status": 409,
+          "body.success": false,
+          "body.code": "DUPLICATE_CLAIM"
+        },
+        "enabled": true,
+        "scenario": ""
+      },
+      {
+        "label": "TC11 · Ép lỗi máy chủ",
+        "input": {
+          "policyNo": "DEMO-111",
+          "amount": 350000
+        },
+        "expected": {
+          "status": 500,
+          "body.success": false,
+          "body.code": "SERVER_ERROR"
+        },
+        "enabled": true,
+        "scenario": "server-error"
+      },
+      {
+        "label": "TC12 · Bảo trì ưu tiên hơn quy tắc trùng",
+        "input": {
+          "policyNo": "DEMO-DUP",
+          "amount": 750000
+        },
+        "expected": {
+          "status": 503,
+          "body.success": false,
+          "body.code": "MAINTENANCE"
+        },
+        "enabled": true,
+        "scenario": "maintenance"
+      }
+    ],
+    "concurrency": 1,
+    "stopOnFailure": false,
+    "redact": []
+  },
+  "environments": {
+    "mock": {
+      "name": "MockForge · Bồi thường DEV",
+      "kind": "mock",
+      "base": "https://mock-forge-api.vercel.app/mock/fp-claims-v1/dev",
+      "vars": {},
+      "mockKey": false,
+      "timeout": 300000,
+      "parallel": 1
+    }
+  }
+}

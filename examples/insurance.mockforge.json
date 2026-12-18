@@ -1,0 +1,403 @@
+{
+  "schemaVersion": 1,
+  "project": {
+    "id": "726b87a7-a230-407e-bbff-b7336a29af09",
+    "slug": "fp-claims-v1",
+    "name": "FlowPilot · Bồi thường bảo hiểm",
+    "version": 0,
+    "policy": "public",
+    "envs": [
+      {
+        "id": "b0f0b448-1c3a-4976-aa48-4428916fa181",
+        "slug": "dev",
+        "name": "DEV",
+        "vars": {},
+        "origins": [
+          "https://flow-pilot-sable.vercel.app",
+          "http://localhost:3000",
+          "http://127.0.0.1:3000"
+        ],
+        "allowed": [
+          "Content-Type",
+          "X-Mock-Scenario"
+        ],
+        "secret": [],
+        "capture": false,
+        "datasets": {}
+      }
+    ],
+    "routes": [
+      {
+        "id": "59e8cadf-032b-4248-976c-d4fc481cd7a0",
+        "method": "POST",
+        "path": "/claims",
+        "folder": "Bồi thường",
+        "policy": "inherit",
+        "resource": "",
+        "configs": {
+          "b0f0b448-1c3a-4976-aa48-4428916fa181": {
+            "cases": [
+              {
+                "id": "5117744f-d54b-4b2e-b13a-3df1a2ea2e3a",
+                "name": "Thiếu mã hợp đồng",
+                "slug": "policy-required",
+                "on": true,
+                "status": 422,
+                "format": "json",
+                "body": "{\n  \"success\": false,\n  \"code\": \"POLICY_REQUIRED\",\n  \"message\": \"Thiếu mã hợp đồng\"\n}",
+                "headers": [],
+                "min": 0,
+                "max": 0,
+                "template": false,
+                "defaults": {},
+                "seed": null,
+                "weight": 0,
+                "rule": true,
+                "all": false,
+                "conditions": [
+                  {
+                    "source": "body",
+                    "key": "policyNo",
+                    "op": "thiếu",
+                    "value": "",
+                    "typed": false
+                  },
+                  {
+                    "source": "body",
+                    "key": "policyNo",
+                    "op": "null",
+                    "value": "",
+                    "typed": false
+                  },
+                  {
+                    "source": "body",
+                    "key": "policyNo",
+                    "op": "rỗng",
+                    "value": "",
+                    "typed": false
+                  }
+                ]
+              },
+              {
+                "id": "8058ccee-1405-400a-8460-31ccbee7c896",
+                "name": "Thiếu số tiền yêu cầu",
+                "slug": "amount-required",
+                "on": true,
+                "status": 422,
+                "format": "json",
+                "body": "{\n  \"success\": false,\n  \"code\": \"AMOUNT_REQUIRED\",\n  \"message\": \"Thiếu số tiền yêu cầu\"\n}",
+                "headers": [],
+                "min": 0,
+                "max": 0,
+                "template": false,
+                "defaults": {},
+                "seed": null,
+                "weight": 0,
+                "rule": true,
+                "all": false,
+                "conditions": [
+                  {
+                    "source": "body",
+                    "key": "amount",
+                    "op": "thiếu",
+                    "value": "",
+                    "typed": false
+                  },
+                  {
+                    "source": "body",
+                    "key": "amount",
+                    "op": "null",
+                    "value": "",
+                    "typed": false
+                  },
+                  {
+                    "source": "body",
+                    "key": "amount",
+                    "op": "rỗng",
+                    "value": "",
+                    "typed": false
+                  }
+                ]
+              },
+              {
+                "id": "75910281-a5d3-4bcd-85f8-b90e3b0a1652",
+                "name": "Số tiền phải lớn hơn 0",
+                "slug": "invalid-amount",
+                "on": true,
+                "status": 422,
+                "format": "json",
+                "body": "{\n  \"success\": false,\n  \"code\": \"INVALID_AMOUNT\",\n  \"message\": \"Số tiền phải lớn hơn 0\"\n}",
+                "headers": [],
+                "min": 0,
+                "max": 0,
+                "template": false,
+                "defaults": {},
+                "seed": null,
+                "weight": 0,
+                "rule": true,
+                "all": false,
+                "conditions": [
+                  {
+                    "source": "body",
+                    "key": "amount",
+                    "op": "<",
+                    "value": "1",
+                    "typed": true
+                  }
+                ]
+              },
+              {
+                "id": "bcbd245e-889e-47fb-a3c6-19e28c855a0e",
+                "name": "Vượt hạn mức 5.000.000 đồng",
+                "slug": "over-limit",
+                "on": true,
+                "status": 422,
+                "format": "json",
+                "body": "{\n  \"success\": false,\n  \"code\": \"LIMIT_EXCEEDED\",\n  \"message\": \"Vượt hạn mức 5.000.000 đồng\"\n}",
+                "headers": [],
+                "min": 0,
+                "max": 0,
+                "template": false,
+                "defaults": {},
+                "seed": null,
+                "weight": 0,
+                "rule": true,
+                "all": false,
+                "conditions": [
+                  {
+                    "source": "body",
+                    "key": "amount",
+                    "op": ">",
+                    "value": "5000000",
+                    "typed": true
+                  }
+                ]
+              },
+              {
+                "id": "d9dff7ed-95d7-4433-a22e-3563f06729d8",
+                "name": "Hợp đồng đang bị khóa",
+                "slug": "locked",
+                "on": true,
+                "status": 200,
+                "format": "json",
+                "body": "{\n  \"success\": false,\n  \"code\": \"POLICY_LOCKED\",\n  \"message\": \"Hợp đồng đang bị khóa\"\n}",
+                "headers": [],
+                "min": 0,
+                "max": 0,
+                "template": false,
+                "defaults": {},
+                "seed": null,
+                "weight": 0,
+                "rule": true,
+                "all": false,
+                "conditions": [
+                  {
+                    "source": "body",
+                    "key": "policyNo",
+                    "op": "=",
+                    "value": "DEMO-LOCK",
+                    "typed": false
+                  }
+                ]
+              },
+              {
+                "id": "68347be0-f941-40b2-8fc7-44009355c5d3",
+                "name": "Hồ sơ đã được gửi",
+                "slug": "duplicate",
+                "on": true,
+                "status": 409,
+                "format": "json",
+                "body": "{\n  \"success\": false,\n  \"code\": \"DUPLICATE_CLAIM\",\n  \"message\": \"Hồ sơ đã được gửi\"\n}",
+                "headers": [],
+                "min": 0,
+                "max": 0,
+                "template": false,
+                "defaults": {},
+                "seed": null,
+                "weight": 0,
+                "rule": true,
+                "all": false,
+                "conditions": [
+                  {
+                    "source": "body",
+                    "key": "policyNo",
+                    "op": "=",
+                    "value": "DEMO-DUP",
+                    "typed": false
+                  }
+                ]
+              },
+              {
+                "id": "65b735f7-0119-486b-9d8b-61f032c8f003",
+                "name": "Lỗi xử lý hồ sơ",
+                "slug": "server-error",
+                "on": true,
+                "status": 500,
+                "format": "json",
+                "body": "{\n  \"success\": false,\n  \"code\": \"SERVER_ERROR\",\n  \"message\": \"Lỗi xử lý hồ sơ\"\n}",
+                "headers": [],
+                "min": 0,
+                "max": 0,
+                "template": false,
+                "defaults": {},
+                "seed": null,
+                "weight": 0,
+                "rule": true,
+                "all": false,
+                "conditions": []
+              },
+              {
+                "id": "542dd01c-826f-4001-8056-a84541b41779",
+                "name": "Hệ thống đang bảo trì",
+                "slug": "maintenance",
+                "on": true,
+                "status": 503,
+                "format": "json",
+                "body": "{\n  \"success\": false,\n  \"code\": \"MAINTENANCE\",\n  \"message\": \"Hệ thống đang bảo trì\"\n}",
+                "headers": [
+                  {
+                    "key": "Retry-After",
+                    "value": "30",
+                    "on": true
+                  }
+                ],
+                "min": 0,
+                "max": 0,
+                "template": false,
+                "defaults": {},
+                "seed": null,
+                "weight": 0,
+                "rule": true,
+                "all": false,
+                "conditions": []
+              },
+              {
+                "id": "8164f05a-f4b4-49b0-b133-8c36f6fbff82",
+                "name": "Đã tiếp nhận hồ sơ",
+                "slug": "success",
+                "on": true,
+                "status": 201,
+                "format": "json",
+                "body": "{\n  \"success\": true,\n  \"code\": \"CLAIM_CREATED\",\n  \"data\": {\n    \"id\": \"{{uuid}}\",\n    \"policyNo\": \"{{body.policyNo}}\",\n    \"amount\": \"{{body.amount}}\",\n    \"currency\": \"VND\",\n    \"status\": \"PENDING\"\n  }\n}",
+                "headers": [],
+                "min": 40,
+                "max": 40,
+                "template": true,
+                "defaults": {},
+                "seed": null,
+                "weight": 0,
+                "rule": true,
+                "all": true,
+                "conditions": []
+              }
+            ],
+            "mode": "rules",
+            "pin": "",
+            "fallback": "8164f05a-f4b4-49b0-b133-8c36f6fbff82",
+            "override": true,
+            "group": false,
+            "crudWeight": 0
+          }
+        },
+        "sample": {
+          "params": {},
+          "query": {},
+          "headers": {},
+          "body": "{\n  \"policyNo\": \"DEMO-101\",\n  \"amount\": 1250000\n}"
+        }
+      },
+      {
+        "id": "4bad903d-fad5-4e53-890e-049f64390cd2",
+        "method": "GET",
+        "path": "/claims/:id",
+        "folder": "Bồi thường",
+        "policy": "inherit",
+        "resource": "",
+        "configs": {
+          "b0f0b448-1c3a-4976-aa48-4428916fa181": {
+            "cases": [
+              {
+                "id": "1aec0373-b4c5-4e6b-ad1c-1ea4231181c4",
+                "name": "Hồ sơ chờ duyệt",
+                "slug": "pending",
+                "on": true,
+                "status": 200,
+                "format": "json",
+                "body": "{\n  \"success\": true,\n  \"code\": \"CLAIM_FOUND\",\n  \"data\": {\n    \"id\": \"{{params.id}}\",\n    \"status\": \"PENDING\"\n  }\n}",
+                "headers": [],
+                "min": 0,
+                "max": 0,
+                "template": true,
+                "defaults": {},
+                "seed": null,
+                "weight": 0,
+                "rule": true,
+                "all": true,
+                "conditions": []
+              }
+            ],
+            "mode": "rules",
+            "pin": "",
+            "fallback": "1aec0373-b4c5-4e6b-ad1c-1ea4231181c4",
+            "override": true,
+            "group": false,
+            "crudWeight": 0
+          }
+        },
+        "sample": {
+          "params": {
+            "id": "demo-101"
+          },
+          "query": {},
+          "headers": {},
+          "body": ""
+        }
+      },
+      {
+        "id": "fd3d6380-ebdd-409d-bdc8-bb7670631907",
+        "method": "GET",
+        "path": "/health",
+        "folder": "Bồi thường",
+        "policy": "inherit",
+        "resource": "",
+        "configs": {
+          "b0f0b448-1c3a-4976-aa48-4428916fa181": {
+            "cases": [
+              {
+                "id": "0735f792-e78c-4519-807b-76a571e2a3db",
+                "name": "Sẵn sàng",
+                "slug": "ready",
+                "on": true,
+                "status": 200,
+                "format": "json",
+                "body": "{\n  \"service\": \"fp-claims-v1\",\n  \"status\": \"ok\"\n}",
+                "headers": [],
+                "min": 0,
+                "max": 0,
+                "template": false,
+                "defaults": {},
+                "seed": null,
+                "weight": 0,
+                "rule": true,
+                "all": true,
+                "conditions": []
+              }
+            ],
+            "mode": "rules",
+            "pin": "",
+            "fallback": "0735f792-e78c-4519-807b-76a571e2a3db",
+            "override": true,
+            "group": false,
+            "crudWeight": 0
+          }
+        },
+        "sample": {
+          "params": {},
+          "query": {},
+          "headers": {},
+          "body": ""
+        }
+      }
+    ]
+  }
+}

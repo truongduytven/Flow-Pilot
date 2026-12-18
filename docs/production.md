@@ -19,7 +19,7 @@ Chỉ `app` có [binding](https://vercel.com/docs/services/bindings) đến `wor
 | Biến | Giá trị |
 | --- | --- |
 | DATABASE_URL | Bắt buộc để dùng DB. Dùng URL Neon **pooled** có `-pooler`, TLS và role ứng dụng được cấp quyền dữ liệu. |
-| APP_ORIGIN | Origin HTTPS chính xác của trang, ví dụ `https://ten-du-an.vercel.app`, không thêm / cuối. Nếu bỏ trống, code lấy origin của request. |
+| APP_ORIGIN | Origin HTTPS của trang, ví dụ `https://ten-du-an.vercel.app`. API bỏ dấu `/` cuối nếu có. Không thêm đường dẫn, query hoặc fragment. Nếu bỏ trống, API lấy origin của request. |
 | DB_TARGET | `production` để ghi rõ môi trường. Web không dùng biến này để tự chạy migration. |
 | WORKER_ENABLED | `false`. Mặc định tắt khi không khai báo. |
 
