@@ -127,3 +127,22 @@ test("Debug, step và tiếp tục chỉ gửi một lần mỗi ca", async ({ p
   await expect(page.getByText("3 đạt", { exact: true })).toBeVisible();
   expect(count).toBe(3);
 });
+
+test("Vercel chỉ công khai Next.js, giữ worker và webhook riêng", async ({
+  request,
+}) => {
+  const origin = "http://localhost:3000";
+  const health = await request.get("/fixtures/mock/insurance/dev/health");
+  expect(health.status()).toBe(200);
+  expect((await request.get("/ready")).status()).toBe(404);
+  expect((await request.post("/hook/flowpilot-test")).status()).toBe(404);
+  const response = await request.post("/api/v1", {
+    headers: { origin },
+    data: { action: "init" },
+  });
+  expect(response.status()).toBe(200);
+  const state = await response.json();
+  expect(typeof state.worker).toBe("boolean");
+  expect(state.envs[0].base).toBe(origin + "/fixtures/mock/insurance/dev");
+  expect(JSON.stringify(state)).not.toContain("WORKER_URL");
+});

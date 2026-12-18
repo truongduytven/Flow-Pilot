@@ -122,12 +122,6 @@ export async function state(db: DB, w: string, p?: string) {
     "select state,attempts,execution_id from runner_jobs where project_id=$1 order by available_at desc limit 30",
     p,
   );
-  const worker =
-    process.env.WORKER_ENABLED === "true" &&
-    !!(await one(
-      db,
-      "select 1 from usage_counters where scope_key='worker' and expires_at>now()",
-    ));
   const datasets = await rows(
     db,
     "select id,name from datasets where project_id=$1",
@@ -142,7 +136,6 @@ export async function state(db: DB, w: string, p?: string) {
     library,
     schedules,
     jobs,
-    worker,
     datasets,
   };
 }

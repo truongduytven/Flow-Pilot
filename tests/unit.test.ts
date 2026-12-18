@@ -311,3 +311,26 @@ it("import API và roundtrip Postman/Bruno cơ bản", async () => {
   expect(s.curl).toContain("FP_SECRET_KEY");
   expect(s.fetch).toContain("process.env.FP_SECRET_KEY");
 });
+
+it("HTTP worker khi tắt vẫn báo trạng thái và từ chối webhook", async () => {
+  const { workerServer } = await import("../apps/worker/handler");
+  const server = workerServer();
+  vi.stubEnv("WORKER_ENABLED", "false");
+  try {
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve),
+    );
+    const address = server.address();
+    if (!address || typeof address === "string") throw Error("Thiếu port test");
+    const base = "http://127.0.0.1:" + address.port;
+    const result = await fetch(base + "/ready");
+    expect(result.status).toBe(200);
+    expect(await result.json()).toEqual({ ready: false });
+    expect(
+      (await fetch(base + "/hook/private-test", { method: "POST" })).status,
+    ).toBe(404);
+  } finally {
+    server.close();
+    vi.unstubAllEnvs();
+  }
+});

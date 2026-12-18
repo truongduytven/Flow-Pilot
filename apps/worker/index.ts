@@ -1,11 +1,12 @@
 import { config } from "dotenv";
-import { createServer } from "node:http";
+import { workerServer } from "./handler";
+import { heartbeat } from "../../packages/db/src/heartbeat";
 import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { transaction, one } from "../../packages/db/src/client";
 import { append } from "../../packages/db/src/execution";
 import { execute, references } from "../../packages/engine";
-import { approved, tick, claim, webhook } from "./jobs";
+import { approved, tick, claim } from "./jobs";
 import { secure, notify } from "./network";
 config({ path: ".env.local", quiet: true });
 const owner = randomUUID();
@@ -18,7 +19,8 @@ async function job(j: any) {
         "update runner_jobs set lease_until=now()+interval '45 seconds' where id=$1 and lease_owner=$2 and state='running'",
         [j.id, owner],
       );
-      if (!q.rowCount) controller.abort();
+      if (!q.rowCount) return controller.abort();
+      await heartbeat(db);
       await db.query("update executions set heartbeat_at=now() where id=$1", [
         run.id,
       ]);
@@ -80,36 +82,24 @@ async function job(j: any) {
 }
 if (process.env.WORKER_ENABLED !== "true") console.log("Worker đang tắt");
 else {
-  createServer(async (req, res) => {
-    try {
-      if (
-        req.method !== "POST" ||
-        !/^\/hook\/[\w-]{8,100}$/.test(req.url || "")
+  const standalone = !process.argv.includes("--queue-only");
+  const server = standalone
+    ? workerServer().listen(
+        Number(process.env.PORT || 8099),
+        process.env.WEBHOOK_BIND || "127.0.0.1",
       )
-        return res.writeHead(404).end();
-      let text = "";
-      req.setEncoding("utf8");
-      for await (const chunk of req) {
-        text += chunk;
-        if (Buffer.byteLength(text) > 32768) return res.writeHead(413).end();
-      }
-      const ok = await transaction((db) =>
-        webhook(
-          db,
-          req.url!.slice(6),
-          text,
-          String(req.headers["x-timestamp"]),
-          String(req.headers["x-signature"]),
-        ),
-      );
-      res.writeHead(ok ? 202 : 403).end();
-    } catch {
-      res.writeHead(400).end();
-    }
-  }).listen(8099, process.env.WEBHOOK_BIND || "127.0.0.1");
-  while (true) {
+    : undefined;
+  let stopping = false;
+  const stop = () => {
+    stopping = true;
+    server?.close();
+  };
+  process.once("SIGTERM", stop);
+  process.once("SIGINT", stop);
+  while (!stopping) {
     try {
       await transaction(tick);
+      if (stopping) break;
       const j = await transaction((db) => claim(db, owner));
       if (j) await job(j);
     } catch {

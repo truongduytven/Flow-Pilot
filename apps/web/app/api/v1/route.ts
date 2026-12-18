@@ -1,3 +1,4 @@
+import { workerReady } from "./worker";
 import { archive, importArchive } from "../../../../../packages/db/src/archive";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -395,7 +396,9 @@ export async function POST(req: NextRequest) {
           throw new Fault("Lệnh không hợp lệ");
       }
     });
-    const res = NextResponse.json(obj.parse(result), {
+    const payload = obj.parse(result);
+    if (a === "init" || a === "list") payload.worker = await workerReady();
+    const res = NextResponse.json(payload, {
       headers: { "Cache-Control": "no-store" },
     });
     if (cookie)

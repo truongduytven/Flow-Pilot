@@ -1,3 +1,4 @@
+import { heartbeat } from "../../packages/db/src/heartbeat";
 import { type DB, rows, one, hash } from "../../packages/db/src/client";
 import { createExecution } from "../../packages/db/src/execution";
 import { envData } from "../../packages/db/src/workspace";
@@ -45,9 +46,7 @@ export async function enqueue(
   return true;
 }
 export async function tick(db: DB) {
-  await db.query(
-    "insert into usage_counters values('worker',to_timestamp(0),1,now()+interval '30 seconds') on conflict(scope_key,bucket_start) do update set expires_at=excluded.expires_at",
-  );
+  await heartbeat(db);
   await db.query(`with lost as (update runner_jobs set state='interrupted' where state='running' and lease_until<now() returning execution_id)
  update executions set status='interrupted',finished_at=now() where id in (select execution_id from lost) and finished_at is null`);
   const due = await rows(

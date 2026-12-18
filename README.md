@@ -24,6 +24,10 @@ Mở [localhost:3000](http://localhost:3000). Giữ đúng hostname APP_ORIGIN. 
 4. Đổi đích trong **Dữ liệu mẫu** theo [hướng dẫn MockForge](docs/mockforge.md). Để so sánh, chạy trên môi trường thứ nhất, chọn đích thứ hai, mở lại hộp môi trường rồi chạy cùng snapshot. Ghi cần xác nhận riêng.
 5. Cmd/Ctrl+K mở lệnh, Cmd/Ctrl+S lưu, Cmd/Ctrl+Enter chạy. Kéo node từ thư viện hoặc bấm tên. Đổi đích của từng cổng trong Cấu hình. Nhấp đúp dây để xóa. Ctrl/Cmd+C và V sao chép. Stop không thể thu hồi tác động đã tới server.
 
+## Vercel
+
+Chọn Root Directory `.` để Vercel đọc [vercel.json](vercel.json). Chỉ app nhận lưu lượng công khai. Worker dùng binding nội bộ, queue mặc định có 0 instance. Xem [danh sách biến, migration và cách kiểm tra bằng vercel dev](docs/production.md).
+
 ## CLI
 
 Dùng web đang mở hoặc chạy `pnpm fixtures` ở terminal khác khi cổng 3000 trống. Fixture độc lập không cần DB. Tham số --env chọn khóa trong environments của file.
