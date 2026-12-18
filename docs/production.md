@@ -23,7 +23,7 @@ Chỉ `app` có [binding](https://vercel.com/docs/services/bindings) đến `wor
 | DB_TARGET | `production` để ghi rõ môi trường. Web không dùng biến này để tự chạy migration. |
 | WORKER_ENABLED | `false`. Mặc định tắt khi không khai báo. |
 
-Ở GitHub → Settings → Environments → production, thêm 3 mục cho [job migration](../.github/workflows/migrate-production.yml). Job đã đặt DB_TARGET nên không cần khai báo lại.
+Ở GitHub → Settings → Environments → `production`, thêm 3 mục cho [job migration](../.github/workflows/migrate-production.yml). Tên Environment phải là `production`. Workflow tự đặt biến `DB_TARGET=production` cho job.
 
 | Loại | Tên | Giá trị |
 | --- | --- | --- |
@@ -45,6 +45,20 @@ Sau khi thiết lập PostgreSQL và .env.local theo README, dừng server đang
 4. Dùng cấu hình project và biến Production ở trên. Pool tối đa 4 kết nối mỗi instance. Không cấp URL direct cho web. Không chạy migration trong build hoặc khi khởi động web.
 5. Tắt tự động promote production nếu schema chưa tương thích. Chạy thử trên staging và sau promotion bằng phiên mới với ba ca giả, lưu, tải lại, mở lịch sử và kiểm tra cách ly phiên. Theo dõi 4xx/5xx của API quản lý riêng với lỗi fixture có chủ đích.
 6. Phát hành theo thứ tự mở rộng schema, backfill có kiểm soát, chuyển ứng dụng, sau đó thu hẹp ở bản phát hành khác. Có thể quay lại bản app trước nếu schema còn tương thích. Với sự cố dữ liệu, dùng migration sửa tiếp hoặc khôi phục bản sao đã xác minh và đổi đích sau đối soát. Rollback ứng dụng không tự hoàn tác SQL.
+
+### Cấp quyền lần đầu trên Neon
+
+1. Dùng role quản trị cấp `CONNECT` trên database `"FlowPilot"` và `USAGE, CREATE` trên schema `public` cho role đăng nhập `flowpilot_migrator`. Lưu URL direct của role này vào GitHub. Chạy **Migrate FlowPilot** từ `main`. Đợi job thành công và `pending = 0`.
+2. Tạo role đăng nhập giới hạn quyền `flowpilot_runtime` theo [hướng dẫn Neon](https://neon.com/docs/manage/roles). Cấp `CONNECT` trên `"FlowPilot"` và `USAGE` trên schema `public`. Dùng role sở hữu bảng `flowpilot_migrator` chạy [runtime-grants.sql](../packages/db/scripts/runtime-grants.sql) trên cùng branch và database. Script có thể chạy lại và dừng trước khi cấp quyền nếu thiếu schema. Khi thêm bảng hoặc thao tác mới, cập nhật quyền tương ứng.
+3. Dùng URL pooled của `flowpilot_runtime` cho `DATABASE_URL` trên Vercel. Role này chỉ đọc webhook và không quản lý lịch sử migration. Chạy tác vụ dọn dữ liệu cũ bằng role bảo trì có quyền xóa trên `executions` và `usage_counters`.
+
+Nếu Neon báo `42P01` khi cấp quyền, bấm **ROLLBACK** trong tab có giao dịch lỗi. Kiểm tra lại kết quả job và chạy câu sau trên đúng branch. Cả hai tên bảng phải có giá trị trước khi cấp quyền.
+
+```sql
+SELECT current_database(), current_user,
+       to_regclass('public.flowpilot_migrations') AS journal,
+       to_regclass('public.assertion_results') AS assertions;
+```
 
 ## Worker tùy chọn
 
