@@ -1,0 +1,269 @@
+import { describe, it, expect, afterAll, beforeAll, vi } from "vitest";
+import { server } from "../apps/fixtures";
+import { type AddressInfo } from "node:net";
+import { fixture } from "../packages/contracts";
+import { templates, claims } from "../packages/contracts/templates";
+import { execute, adapter } from "../packages/engine";
+import { Pool } from "pg";
+import { target, connect, migrate } from "../packages/db/scripts/lib";
+import { transaction, one } from "../packages/db/src/client";
+import {
+  createProject,
+  save,
+  session,
+  project,
+  envData,
+} from "../packages/db/src/workspace";
+import { freeze, createExecution, append } from "../packages/db/src/execution";
+import { cleanup } from "../packages/db/src/cleanup";
+import { claim, tick, webhook } from "../apps/worker/jobs";
+import { createHmac, randomUUID } from "node:crypto";
+const httpServer = server(),
+  pool = new Pool({ connectionString: target("test").connectionString }),
+  env = { ...fixture };
+beforeAll(async () => {
+  await new Promise<void>((r) => httpServer.listen(0, "127.0.0.1", r));
+  env.base =
+    "http://127.0.0.1:" +
+    (httpServer.address() as AddressInfo).port +
+    "/fixtures/mock/insurance/dev";
+  const db = await connect("test");
+  try {
+    await migrate(db);
+  } finally {
+    await db.end();
+  }
+});
+afterAll(async () => {
+  httpServer.close();
+  await pool.end();
+  vi.unstubAllEnvs();
+});
+describe("HTTP thật", () => {
+  it("5 ca, key sai, header từng request, DEV", async () => {
+    const send = adapter(),
+      headers: any[] = [],
+      g = structuredClone(claims);
+    g.cases.forEach((c) => (c.enabled = true));
+    const r = await execute(g, env, {
+      http: (spec, s) => {
+        headers.push(spec.headers);
+        return send(spec, s);
+      },
+    });
+    expect(r.cases).toEqual(Array(5).fill("passed"));
+    expect(r.events.filter((e) => e.http).map((e) => e.http)).toEqual([
+      201, 422, 500, 200, 409,
+    ]);
+    expect(headers.map((h) => h["x-mock-scenario"])).toEqual([
+      "success",
+      undefined,
+      "server-error",
+      undefined,
+      undefined,
+    ]);
+    const bad = await execute(
+      g,
+      { ...env, kind: "mock", mockKey: true },
+      { http: send, secrets: { MOCK_KEY: "bad" } },
+    );
+    expect(bad.events[1].http).toBe(401);
+    const dev = await execute(claims, { ...env, kind: "dev" }, { http: send });
+    expect(dev.cases[2]).toBe("failed");
+  });
+  for (const k of ["crud", "retry", "login", "pages"])
+    it(k, async () => {
+      const r = await execute(templates[k], env, { http: adapter() });
+      expect(r.status).toBe("passed");
+      if (k === "crud")
+        expect(r.events.filter((e) => e.http).map((e) => e.http)).toEqual([
+          201, 200, 200, 200, 204, 404,
+        ]);
+      if (k === "retry")
+        expect(r.events.filter((e) => e.http).map((e) => e.attempt)).toEqual([
+          1, 2,
+        ]);
+    });
+});
+it("transaction, version, FK, idempotency, retention, lease và webhook", async () => {
+  const tx = <T>(fn: Parameters<typeof transaction<T>>[0]) =>
+    transaction(fn, pool);
+  const data = await tx(async (db) => {
+    const s = await session(db, "", true, env.base);
+    const p = (
+      await one(db, "select id from projects where workspace_id=$1", s.id)
+    ).id;
+    const q = await createProject(db, s.id, "second", env.base);
+    const e = await one(
+      db,
+      "select * from environments where project_id=$1",
+      p,
+    );
+    const w = await save(db, p, claims),
+      v = await freeze(db, p, w.id, claims);
+    const r = await createExecution(db, v, e, envData(e), "run1");
+    const dupe = await createExecution(db, v, e, envData(e), "run1");
+    expect(dupe.id).toBe(r.id);
+    return { p, q, w, e, v, id: r.id };
+  });
+  const { p, q, e, v, id, w } = data;
+  await expect(tx((db) => project(db, randomUUID(), p))).rejects.toThrow();
+  await expect(tx((db) => save(db, p, claims, w.id, 9))).rejects.toThrow();
+  await expect(
+    tx((db) =>
+      db.query(
+        "insert into schedules(project_id,workflow_version_id,environment_id,cron,timezone,enabled) values($1,$2,$3,$4,$5,true)",
+        [q, v.id, e.id, "* * * * *", "UTC"],
+      ),
+    ),
+  ).rejects.toMatchObject({ code: "23503" });
+  const r = await execute(claims, env, { http: adapter() });
+  await tx((db) => append(db, p, id, r.events, r));
+  await tx((db) => append(db, p, id, r.events, r));
+  await expect(
+    tx((db) => append(db, p, id, [{ ...r.events[0], duration: 99999 }])),
+  ).rejects.toThrow();
+  await expect(
+    tx((db) =>
+      append(db, p, id, [{ ...r.events[0], seq: r.events.length + 1 }]),
+    ),
+  ).rejects.toThrow();
+  await tx(async (db) => {
+    expect(
+      (
+        await one(
+          db,
+          "select count(*)::int n from execution_events where execution_id=$1",
+          id,
+        )
+      ).n,
+    ).toBe(12);
+    await db.query(
+      "update executions set started_at=now()-interval '32 days',finished_at=now()-interval '31 days' where id=$1",
+      [id],
+    );
+  });
+  const db = await pool.connect();
+  try {
+    expect((await cleanup(db, true)).expired).toBeGreaterThan(0);
+    expect(
+      await one(db, "select id from executions where id=$1", id),
+    ).toBeTruthy();
+    await cleanup(db, false);
+    expect(
+      await one(db, "select id from executions where id=$1", id),
+    ).toBeUndefined();
+  } finally {
+    db.release();
+  }
+  vi.stubEnv("WORKER_ENABLED", "true");
+  vi.stubEnv("WORKER_VERSIONS", v.id);
+  vi.stubEnv("FP_HOOK_TEST", "secret");
+  const hook = randomUUID(),
+    ts = String(Math.floor(Date.now() / 1000)),
+    sig = createHmac("sha256", "secret")
+      .update(ts + ".{}")
+      .digest("hex");
+  await tx(async (db) => {
+    await db.query(
+      "insert into webhook_triggers(project_id,workflow_version_id,environment_id,public_id,signing_secret_ref,enabled) values($1,$2,$3,$4,'TEST',true)",
+      [p, v.id, e.id, hook],
+    );
+    expect(await webhook(db, hook, "{}", ts, sig)).toBe(true);
+    expect(await webhook(db, hook, "{}", ts, sig)).toBe(false);
+  });
+  const taken = await Promise.all([
+    tx((db) => claim(db, "a")),
+    tx((db) => claim(db, "b")),
+  ]);
+  expect(taken.filter(Boolean)).toHaveLength(1);
+  await tx(async (db) => {
+    await db.query(
+      "update runner_jobs set lease_until=now()-interval '1 second' where project_id=$1",
+      [p],
+    );
+    await tick(db);
+    expect(
+      (await one(db, "select state from runner_jobs where project_id=$1", p))
+        .state,
+    ).toBe("interrupted");
+    await db.query(
+      "insert into schedules(project_id,workflow_version_id,environment_id,cron,timezone,enabled) values($1,$2,$3,'0 8 * * *','Asia/Ho_Chi_Minh',true)",
+      [p, v.id, e.id],
+    );
+  });
+  await Promise.all([tx(tick), tx(tick)]);
+  await tx(async (db) => {
+    expect(
+      (
+        await one(
+          db,
+          "select count(*)::int n from runner_jobs where project_id=$1",
+          p,
+        )
+      ).n,
+    ).toBe(2);
+    await db.query(
+      "update runner_jobs set state='done' where project_id=$1 and state='queued'",
+      [p],
+    );
+    await db.query("update schedules set enabled=false where project_id=$1", [
+      p,
+    ]);
+  });
+});
+it("sao lưu cấu hình độc lập, loại token và chặn lộ secret qua dữ liệu dẫn xuất", async () => {
+  const { archive, importArchive } = await import("../packages/db/src/archive");
+  const marker = "FP_TEST_MARKER_926";
+  const g = structuredClone(templates.login);
+  g.nodes[1].config.headers = { Authorization: "Bearer {{secret.KEY}}" };
+  g.nodes.at(-1)!.config.value = "{{login.body.accessToken}}";
+  const details: any[] = [];
+  const run = await execute(g, env, {
+    secrets: { KEY: marker },
+    http: async () => ({
+      body: { accessToken: marker + "-response" },
+      status: 200,
+      headers: {},
+      bytes: 50,
+    }),
+    emit: (d) => details.push(d),
+  });
+  expect(run.status).toBe("passed");
+  expect(JSON.stringify(details)).not.toContain(marker);
+  await transaction(async (db) => {
+    const s = await session(db, "", true, env.base),
+      q = await session(db, "", true, env.base);
+    const p = (
+      await one(db, "select id from projects where workspace_id=$1", s.id)
+    ).id;
+    const w = await save(db, p, g),
+      v = await freeze(db, p, w.id, g);
+    const e = await one(
+      db,
+      "select * from environments where project_id=$1",
+      p,
+    );
+    const execution = await createExecution(
+      db,
+      v,
+      e,
+      envData(e),
+      "secret-test",
+    );
+    await append(db, p, execution.id, run.events, run);
+    const payload = await one(
+      db,
+      "select json_agg(payload_safe) as items from execution_events where execution_id=$1",
+      execution.id,
+    );
+    const data = await archive(db, s.id);
+    expect(JSON.stringify([data, payload, execution.snapshot])).not.toContain(
+      marker,
+    );
+    expect(JSON.stringify(data)).not.toContain(s.token!);
+    const { ids } = await importArchive(db, q.id, data, env.base);
+    expect(ids[0]).not.toEqual(p);
+    expect((await archive(db, q.id)).projects.at(-1)?.workflows[0]).toEqual(g);
+  }, pool);
+});

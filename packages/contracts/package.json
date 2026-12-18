@@ -1,0 +1,6 @@
+{
+  "name": "@flowpilot/contracts",
+  "private": true,
+  "type": "module",
+  "main": "index.ts"
+}

@@ -1,0 +1,129 @@
+import { test, expect } from "@playwright/test";
+for (const width of [360, 768, 1280, 1440])
+  test("Hồ sơ " + width, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 840 });
+    const calls: string[] = [];
+    page.on("request", (r) => {
+      if (r.url().includes("/fixtures/"))
+        calls.push(r.headers()["x-mock-scenario"] || "-");
+    });
+    await page.goto("/");
+    await page.getByText("Chạy thử hồ sơ bảo hiểm").click();
+    await page.getByRole("button", { name: "Chạy 3 ca" }).click();
+    await expect(page.getByText("3 đạt", { exact: true })).toBeVisible();
+    expect(calls).toEqual(["success", "-", "server-error"]);
+    await expect(page.getByRole("button", { name: "Chạy 3 ca" })).toBeEnabled();
+    if (width >= 1100) {
+      await expect(page.locator(".react-flow__node").first()).toBeVisible();
+      await expect(page.locator(".react-flow__edge")).toHaveCount(3);
+    }
+    await page.screenshot({ path: testInfo.outputPath("demo.png") });
+    expect(
+      await page.evaluate(() => document.body.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+    await page.getByLabel(/Kỳ vọng TC03/).fill("200");
+    await page.getByTitle(/Chạy riêng TC03/).click();
+    await expect(page.locator(".toast")).toContainText(
+      "Mong đợi HTTP 200, nhận HTTP 500",
+    );
+    await expect(page.locator(".inspector")).toContainText("Kiểm tra phản hồi");
+    await page.getByTitle("Giao diện").click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    await page.screenshot({ path: testInfo.outputPath("dark.png") });
+    if (width < 1100) return;
+    await page.locator(".toast").locator("button").last().click();
+    await page.getByTitle("Lưu phiên bản").click();
+    await expect(page.getByText("Đã lưu")).toBeVisible();
+    await page.reload();
+    await expect(page.getByLabel(/Kỳ vọng TC03/)).toHaveValue("200");
+    await page.getByTitle("Lịch sử", { exact: true }).click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: /v1 .*Đạt/ })
+      .first()
+      .click();
+    await expect(page.getByText("Về bản nháp")).toBeVisible();
+    expect(calls.length).toBe(4);
+    await page.getByText("Về bản nháp").click();
+    await page.keyboard.press("Control+k");
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+  });
+test("Hai tab giữ nháp khi xung đột", async ({ page, context }) => {
+  await page.goto("/");
+  await page.getByText("Chạy thử hồ sơ bảo hiểm").click();
+  await page.getByLabel(/Kỳ vọng TC03/).waitFor();
+  const other = await context.newPage();
+  await other.goto("/");
+  await other.getByLabel(/Kỳ vọng TC03/).fill("203");
+  await page.getByLabel(/Kỳ vọng TC03/).fill("204");
+  await page.getByTitle("Lưu bản nháp").click();
+  await expect(page.getByText("Đã lưu")).toBeVisible();
+  await other.getByTitle("Lưu bản nháp").click();
+  await expect(other.locator(".toast")).toContainText("tab khác");
+  await expect(other.getByLabel(/Kỳ vọng TC03/)).toHaveValue("203");
+});
+test("API tách workspace và kiểm tra Origin", async ({ playwright }) => {
+  const origin = "http://localhost:3000",
+    post = async () => {
+      const c = await playwright.request.newContext({ baseURL: origin });
+      return (data: any, o = origin) =>
+        c.post("/api/v1", { data, headers: { origin: o } });
+    };
+  const a = await post(),
+    b = await post();
+  const { p } = await (await a({ action: "init" })).json();
+  await b({ action: "init" });
+  expect((await b({ p, action: "list" })).status()).toBe(404);
+  expect(
+    (await a({ action: "list", p }, "https://other.invalid")).status(),
+  ).toBe(403);
+});
+test("Sửa node, nhân bản, hoàn tác, lưu và tải lại", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await page.getByText("Chạy thử hồ sơ bảo hiểm").click();
+  const nodes = page.locator(".react-flow__node");
+  await expect(nodes).toHaveCount(4);
+  await page.getByTitle("Nhân bản").click();
+  await expect(nodes).toHaveCount(5);
+  await page.getByTitle("Hoàn tác").click();
+  await expect(nodes).toHaveCount(4);
+  const node = nodes.nth(1),
+    box = await node.boundingBox();
+  if (!box) throw Error("Không thấy bước");
+  await page.mouse.move(box.x + 30, box.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 40, box.y + 100, { steps: 12 });
+  await page.mouse.up();
+  await expect
+    .poll(async () => Math.round((await node.boundingBox())!.y - box.y))
+    .toBeGreaterThan(35);
+  await page.getByTitle("Lưu bản nháp").click();
+  await expect(page.getByText("Đã lưu")).toBeVisible();
+  await page.reload();
+  await expect(nodes).toHaveCount(4);
+  await expect
+    .poll(async () =>
+      Math.round(
+        (await nodes.nth(1).boundingBox())!.y -
+          (await nodes.first().boundingBox())!.y,
+      ),
+    )
+    .toBeGreaterThan(35);
+});
+test("Debug, step và tiếp tục chỉ gửi một lần mỗi ca", async ({ page }) => {
+  let count = 0;
+  page.on("request", (r) => {
+    if (r.url().endsWith("/claims")) count++;
+  });
+  await page.goto("/");
+  await page.getByText("Chạy thử hồ sơ bảo hiểm").click();
+  await page.getByTitle("Debug").click();
+  await page.getByTitle("Chạy một bước").click();
+  await expect(page.getByText("Tạm dừng · Biến trong phiên")).toBeVisible();
+  expect(count).toBe(0);
+  await page.getByRole("button", { name: "Tiếp", exact: true }).click();
+  await expect(page.getByText("3 đạt", { exact: true })).toBeVisible();
+  expect(count).toBe(3);
+});

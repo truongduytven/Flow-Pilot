@@ -1,0 +1,46 @@
+# API và workflow v1
+
+Mọi thao tác quản lý dùng POST /api/v1 với Content-Type application/json, Origin khớp APP_ORIGIN và cookie HttpOnly do init cấp. Ví dụ cục bộ sau tạo phiên mới và giữ cookie trong file tạm của người dùng.
+
+```sh
+umask 077
+jar=$(mktemp)
+curl -sS -c "$jar" -H 'Origin: http://localhost:3000' -H 'Content-Type: application/json' -d '{"action":"init"}' http://localhost:3000/api/v1
+curl -sS -b "$jar" -H 'Origin: http://localhost:3000' -H 'Content-Type: application/json' -d '{"action":"list"}' http://localhost:3000/api/v1
+unlink "$jar"
+```
+
+ID p, w, e, v, run tương ứng với project, workflow, environment, version và execution. Luôn lấy ID từ phản hồi của phiên. Lỗi có trường error và code dạng FP_409. Khi xung đột lưu bản sao trước khi tải lại dữ liệu.
+
+| Nhóm | action và dữ liệu |
+| --- | --- |
+| Phiên | init, list nhận p tùy chọn. project nhận name. rename và archiveProject dùng p. backup trả cấu hình, importBackup nhận backup và tạo bản sao trong cùng phiên. |
+| Đích | environment nhận p, env và e khi cập nhật. archiveEnv nhận p, e. |
+| Graph | save nhận p, graph, thêm w và revision khi cập nhật. open và archive nhận p, w. validate nhận p, e, graph. freeze nhận p, w, e, graph. versions, version và restore đọc theo w và v, restore cần revision. |
+| Run | run nhận p, w, e, graph, key UUID chống trùng và parent tùy chọn. Browser chỉ gọi đích sau khi kiểm tra snapshot. heartbeat, cancel, batch và finish nhận p, run. batch nhận events tối đa 100 event liên tiếp. finish thêm status, duration và cases. |
+| Lịch sử | history nhận p, w và cursor là UUID cuối trang trước, tối đa 30 hàng. replay nhận p, run, cursor là seq đã nhận, trả snapshot và event đã lọc. |
+| Dataset, nguồn | dataset nhận p, name, cases. datasetRows nhận p, dataset. preview nhận p, source, items. integrate thêm e, hash, previous từ preview. |
+| Worker | list trả worker, jobs và schedules. schedule nhận p, e, v, cron, timezone. toggle nhận p, v, schedule. |
+
+## Tạo graph
+
+Xem [workflow chạy được](../examples/claims.flowpilot.json). Key phân biệt tên hiển thị. Chọn Cấu hình JSON trong inspector. Ví dụ cấu hình node transform sau nhận dữ liệu từ input.
+
+```json
+{
+  "source":"{{input}}",
+  "mapping":[
+    {"from":"customer.full_name","to":"customerName","op":"trim"},
+    {"from":"customer.dob","to":"birthDate","op":"date"},
+    {"from":"premium","to":"premium","op":"number"}
+  ]
+}
+```
+
+Mảng nguồn được ánh xạ theo phần tử. Dùng children cho mảng lồng. Placeholder đơn giữ kiểu JSON, ví dụ `{{claim.status}}`. Giá trị mặc định theo cú pháp `{{claim.body.x ?? null}}`. Không đánh giá mã người dùng.
+
+- HTTP dùng method, path tương đối bắt đầu bằng /, query, headers, format, body, timeoutMs, retries và expect. Chỉ dùng secret trong header. Retry ghi cần idempotent=true và xác nhận đích hỗ trợ Idempotency-Key. Tránh thử lại giao dịch không rõ kết quả.
+- Assertion dùng left, op, right hoặc response là key HTTP và expected là object theo đường dẫn. Operators gồm eq, neq, gt, lt, gte, lte, contains, type, exists, null và empty. If dùng cùng cấu trúc với and hoặc or lồng nhau, cổng true và false. Switch dùng rules có port và nhánh default.
+- Parallel dùng branches là danh sách tên, merge là ID node đích và mode là all, allSettled hoặc fail-fast. Output Merge theo tên nhánh. Loop dùng items và parallel, cổng body dẫn vào nhánh lặp, next tới bước tiếp. Nhánh body kết thúc ở End riêng hoặc hội tụ vào bước tiếp, không nối vòng tự do.
+- Set dùng name, value và op tùy chọn. Extract trả value. Filter nhận items, rule và loop.item. Delay dùng ms. Start hỗ trợ defaults và schema. File dùng các hàng dataset do người dùng chọn, Report cung cấp tổng kết bước và xuất qua hộp Nhập và xuất. Schedule và webhook gắn ở phiên bản do worker duyệt.
+- Giới hạn mặc định 5 request đồng thời, 100 phần tử mỗi vòng, 1.000 bước, 5 phút ngoài pause. Response tối đa 2 MiB, graph 150 node, 400 dây, 500 ca, cấu hình 700.000 byte. Gói backup cũng dùng giới hạn này. JSON Schema không hỗ trợ tham chiếu, regex, format và uniqueItems.

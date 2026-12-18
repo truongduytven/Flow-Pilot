@@ -1,0 +1,6 @@
+{
+  "name": "@flowpilot/engine",
+  "private": true,
+  "type": "module",
+  "main": "index.ts"
+}

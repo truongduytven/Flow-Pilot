@@ -1,0 +1,45 @@
+name: FlowPilot
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: flowpilot
+          POSTGRES_USER: flowpilot
+          POSTGRES_DB: flowpilot
+        ports: ['55432:5432']
+        options: --health-cmd "pg_isready -U flowpilot" --health-interval 3s --health-timeout 4s --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: |
+          cp .env.example .env.local
+          PGPASSWORD=flowpilot createdb -h 127.0.0.1 -U flowpilot -p 55432 flowpilot_test
+          pnpm db:check
+          pnpm test:migrations
+          pnpm db:migrate
+          pnpm db:seed
+          pnpm lint
+          pnpm typecheck
+          pnpm test
+          pnpm test:integration
+          pnpm exec playwright install --with-deps chromium
+          pnpm e2e
+          pnpm build
+          pnpm fixtures &
+          for i in {1..15}; do curl -fsS http://127.0.0.1:3000/fixtures/mock/insurance/dev/health && break || sleep 1; done
+          pnpm --silent flowpilot run ./examples/claims.flowpilot.json --env mock --report junit > report.xml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: junit
+          path: report.xml

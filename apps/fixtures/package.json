@@ -1,0 +1,6 @@
+{
+  "name": "@flowpilot/fixtures",
+  "private": true,
+  "type": "module",
+  "main": "index.ts"
+}

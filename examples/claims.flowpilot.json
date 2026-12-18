@@ -1,0 +1,164 @@
+{
+  "schemaVersion": 1,
+  "graph": {
+    "schemaVersion": 1,
+    "name": "Hồ sơ bảo hiểm",
+    "nodes": [
+      {
+        "id": "start",
+        "key": "start",
+        "type": "start",
+        "name": "Bắt đầu",
+        "position": {
+          "x": 0,
+          "y": 80
+        },
+        "config": {}
+      },
+      {
+        "id": "claim",
+        "key": "claim",
+        "type": "mockforge",
+        "name": "Tạo hồ sơ",
+        "position": {
+          "x": 248,
+          "y": 80
+        },
+        "config": {
+          "method": "POST",
+          "path": "/claims",
+          "scenario": "{{case.scenario}}",
+          "body": "{{input}}",
+          "headers": {},
+          "query": {},
+          "timeoutMs": 5000,
+          "retries": 0
+        }
+      },
+      {
+        "id": "check",
+        "key": "check",
+        "type": "assert",
+        "name": "Kiểm tra phản hồi",
+        "position": {
+          "x": 496,
+          "y": 80
+        },
+        "config": {
+          "response": "claim",
+          "expected": "{{case.expected}}"
+        }
+      },
+      {
+        "id": "end",
+        "key": "end",
+        "type": "end",
+        "name": "Kết thúc",
+        "position": {
+          "x": 744,
+          "y": 80
+        },
+        "config": {}
+      }
+    ],
+    "edges": [
+      {
+        "id": "edge0",
+        "source": "start",
+        "target": "claim",
+        "port": "next"
+      },
+      {
+        "id": "edge1",
+        "source": "claim",
+        "target": "check",
+        "port": "next"
+      },
+      {
+        "id": "edge2",
+        "source": "check",
+        "target": "end",
+        "port": "next"
+      }
+    ],
+    "cases": [
+      {
+        "label": "TC01 · Hợp lệ",
+        "input": {
+          "policyNo": "HD-001",
+          "amount": 1250000
+        },
+        "expected": {
+          "status": 201,
+          "body.data.id": {
+            "exists": true
+          },
+          "body.data.amount": 1250000
+        },
+        "enabled": true,
+        "scenario": "success"
+      },
+      {
+        "label": "TC02 · Thiếu hợp đồng",
+        "input": {},
+        "expected": {
+          "status": 422,
+          "body.code": "POLICY_REQUIRED"
+        },
+        "enabled": true,
+        "scenario": ""
+      },
+      {
+        "label": "TC03 · Lỗi máy chủ",
+        "input": {
+          "policyNo": "HD-002",
+          "amount": 0
+        },
+        "expected": {
+          "status": 500
+        },
+        "enabled": true,
+        "scenario": "server-error"
+      },
+      {
+        "label": "TC04 · Đã khóa",
+        "input": {
+          "policyNo": "HD-LOCK"
+        },
+        "expected": {
+          "status": 200,
+          "body.success": false,
+          "body.code": "E001"
+        },
+        "enabled": false,
+        "scenario": ""
+      },
+      {
+        "label": "TC05 · Trùng hồ sơ",
+        "input": {
+          "policyNo": "HD-DUP"
+        },
+        "expected": {
+          "status": 409,
+          "body.code": "DUPLICATE_CLAIM"
+        },
+        "enabled": false,
+        "scenario": ""
+      }
+    ],
+    "concurrency": 1,
+    "stopOnFailure": false,
+    "redact": []
+  },
+  "environments": {
+    "mock": {
+      "name": "Dữ liệu mẫu",
+      "kind": "fixture",
+      "base": "http://localhost:3000/fixtures/mock/insurance/dev",
+      "vars": {},
+      "mockKey": false,
+      "timeout": 300000,
+      "parallel": 5
+    }
+  }
+}

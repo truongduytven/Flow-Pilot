@@ -1,0 +1,35 @@
+name: Migrate FlowPilot
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: flowpilot-production-migration
+  cancel-in-progress: false
+jobs:
+  deploy-schema:
+    if: github.ref == 'refs/heads/main'
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Verify target and apply committed SQL
+        env:
+          DB_TARGET: production
+          DATABASE_URL_DIRECT: ${{ secrets.DATABASE_URL_DIRECT }}
+          EXPECTED_DB_NAME: ${{ vars.EXPECTED_DB_NAME }}
+          EXPECTED_DB_HOST: ${{ vars.EXPECTED_DB_HOST }}
+        run: |
+          echo "Release $GITHUB_SHA"
+          pnpm db:status
+          pnpm db:migrate:prod
+          pnpm db:status

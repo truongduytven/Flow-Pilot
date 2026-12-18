@@ -1,0 +1,32 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: flowpilot
+      POSTGRES_PASSWORD: flowpilot
+      POSTGRES_DB: flowpilot
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - fpdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U flowpilot -d flowpilot"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+  worker:
+    profiles: ["worker"]
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file: .env.worker.local
+    environment:
+      DATABASE_URL: postgresql://flowpilot:flowpilot@postgres:5432/flowpilot
+      WEBHOOK_BIND: 0.0.0.0
+    ports:
+      - "127.0.0.1:8099:8099"
+volumes:
+  fpdata: {}
