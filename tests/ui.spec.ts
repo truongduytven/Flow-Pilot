@@ -57,8 +57,22 @@ test("Hai tab giữ nháp khi xung đột", async ({ page, context }) => {
   await other.goto("/");
   await other.getByLabel(/Kỳ vọng TC03/).fill("203");
   await page.getByLabel(/Kỳ vọng TC03/).fill("204");
+  const writes: Record<string, unknown>[] = [];
+  page.on("request", (req) => {
+    if (req.url().endsWith("/api/v1") && req.method() === "POST")
+      writes.push(req.postDataJSON());
+  });
   await page.getByTitle("Lưu bản nháp").click();
   await expect(page.getByText("Đã lưu")).toBeVisible();
+  expect(writes.map((r) => r.action)).toEqual(["updateDraft"]);
+  expect(writes[0]).not.toHaveProperty("graph");
+  expect(writes[0].changes).toEqual([
+    {
+      section: "cases",
+      index: 2,
+      fields: { expected: expect.objectContaining({ status: 204 }) },
+    },
+  ]);
   await other.getByTitle("Lưu bản nháp").click();
   await expect(other.locator(".toast")).toContainText("tab khác");
   await expect(other.getByLabel(/Kỳ vọng TC03/)).toHaveValue("203");

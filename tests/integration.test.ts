@@ -1,3 +1,4 @@
+import { draftDiff } from "../packages/contracts/updates";
 import { describe, it, expect, afterAll, beforeAll, vi } from "vitest";
 import { server } from "../apps/fixtures";
 import { type AddressInfo } from "node:net";
@@ -64,6 +65,129 @@ describe("HTTP thật", () => {
         );
         expect((await init(origin + ".other.example")).status).toBe(403);
       }
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+  it("lưu từng phần, kiểm tra revision và giữ nguyên dữ liệu khác", async () => {
+    const origin = "http://localhost:3000";
+    vi.stubGlobal("fpPool", pool);
+    vi.stubEnv("APP_ORIGIN", origin);
+    vi.stubEnv("WORKER_ENABLED", "false");
+    let cookie = "";
+    const post = async (action: string, data: object = {}, status = 200) => {
+      const res = await POST(
+        new NextRequest(origin + "/api/v1", {
+          method: "POST",
+          headers: { origin, cookie, "content-type": "application/json" },
+          body: JSON.stringify({ action, ...data }),
+        }),
+      );
+      if (res.cookies.has("fp")) cookie = "fp=" + res.cookies.get("fp")!.value;
+      const body = await res.json();
+      expect(res.status, JSON.stringify(body.error)).toBe(status);
+      return body;
+    };
+    try {
+      const { p } = await post("init");
+      const row = await post("save", { p, graph: claims });
+      const w = row.id,
+        revision = row.draft_revision;
+      const edited = structuredClone(claims);
+      edited.cases[2].enabled = false;
+      const changes = draftDiff(row.draft_graph, edited);
+      expect(changes).toEqual([
+        { section: "cases", index: 2, fields: { enabled: false } },
+      ]);
+      const saved = await post("updateDraft", { p, w, revision, changes });
+      expect(saved.draft_revision).toBe(revision + 1);
+      expect(saved).not.toHaveProperty("draft_graph");
+      await post("updateDraft", { p, w, revision, changes }, 409);
+      await post("freezeDraft", { p, w, revision }, 409);
+      const current = { p, w, revision: revision + 1 };
+      await post(
+        "updateDraft",
+        {
+          ...current,
+          changes: [
+            {
+              section: "nodes",
+              index: 1,
+              fields: { config: { password: "x" } },
+            },
+          ],
+        },
+        400,
+      );
+      await post(
+        "updateDraft",
+        {
+          ...current,
+          changes: [{ section: "cases", index: 99, fields: { enabled: true } }],
+        },
+        400,
+      );
+      const frozen = await post("freezeDraft", current);
+      expect((await post("version", { p, w, v: frozen.id })).graph).toEqual(
+        edited,
+      );
+      const mixed = structuredClone(edited);
+      mixed.name = "Tên mới";
+      mixed.nodes[1].position.x = 88;
+      mixed.edges.pop();
+      mixed.cases.splice(1, 1);
+      await post("updateDraft", {
+        ...current,
+        changes: draftDiff(edited, mixed),
+      });
+      expect((await post("open", { p, w })).draft_graph).toEqual(mixed);
+      const revision2 = revision + 2;
+      const renamed = await post("updateDraft", {
+        p,
+        w,
+        revision: revision2,
+        changes: [{ section: "settings", fields: { name: "Đổi tên" } }],
+      });
+      expect(renamed.name).toBe("Đổi tên");
+      mixed.name = renamed.name;
+      const next = structuredClone(mixed);
+      next.nodes[1].config.path = "/example";
+      const configChanges = draftDiff(mixed, next);
+      expect(configChanges).toEqual([
+        {
+          section: "nodes",
+          index: 1,
+          fields: { config: { path: "/example" } },
+        },
+      ]);
+      await post("updateDraft", {
+        p,
+        w,
+        revision: renamed.draft_revision,
+        changes: configChanges,
+      });
+      expect((await post("open", { p, w })).draft_graph).toEqual(next);
+      const env = await post("environment", {
+        p,
+        env: {
+          ...fixture,
+          kind: "dev",
+          base: "https://example.org",
+          vars: { a: 1 },
+        },
+      });
+      const fields = {
+        p,
+        e: env.id,
+        revision: env.revision,
+        fields: { name: "New" },
+      };
+      await post("updateEnvironment", fields);
+      await post("updateEnvironment", fields, 409);
+      expect((await post("list", { p })).envs).toContainEqual(
+        expect.objectContaining({ id: env.id, name: "New", vars: { a: 1 } }),
+      );
     } finally {
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();

@@ -45,6 +45,8 @@ import {
 } from "@phosphor-icons/react";
 import {
   fixture,
+  graph,
+  publicOnly,
   types,
   titles,
   isHttp,
@@ -55,6 +57,7 @@ import {
   type Detail,
   type Env,
 } from "../../../packages/contracts";
+import { draftDiff } from "../../../packages/contracts/updates";
 import { templates } from "../../../packages/contracts/templates";
 import { template } from "../../../packages/contracts/transfer";
 import { execute, adapter, Debugger, compile } from "../../../packages/engine";
@@ -140,7 +143,7 @@ function Workspace() {
     queryFn: () => api("init", project ? { p: project } : {}),
   });
   const p = info?.p,
-    env: Env & { id?: string } =
+    env: Env & { id?: string; revision?: number } =
       info?.envs?.find((v: Dict) => v.id === eid) ||
       info?.envs?.find((v: Dict) => v.kind === "fixture") ||
       fixture;
@@ -196,11 +199,25 @@ function Workspace() {
       error(e);
     }
   }
+  function cacheWorkflow({ id, name, draft_revision, updated_at }: Dict) {
+    query.setQueryData<Dict>(
+      ["space", project],
+      (old) =>
+        old && {
+          ...old,
+          workflows: [
+            { id, name, draft_revision, updated_at },
+            ...old.workflows.filter((v: Dict) => v.id !== id),
+          ],
+        },
+    );
+  }
   async function create(data: Graph) {
     if (!check()) return;
     try {
-      opened(await call("save", { w: undefined, graph: data }));
-      void refetch();
+      const row = await call("save", { w: undefined, graph: data });
+      cacheWorkflow(row);
+      opened(row);
     } catch (e) {
       error(e);
     }
@@ -278,23 +295,30 @@ function Workspace() {
     if (!w || record || saving) return;
     saveState(true);
     try {
-      const row = await call("save", {
-        graph: g,
-        w: copy ? undefined : w,
-        revision: rev,
-      });
-      useEditor.setState({
-        saved: JSON.stringify(g),
+      const data = graph.parse(publicOnly(g));
+      const changes = copy ? [] : draftDiff(JSON.parse(saved), data);
+      const row = copy
+        ? await call("save", { graph: data, w: undefined })
+        : changes.length
+          ? await call("updateDraft", { changes, revision: rev })
+          : { id: w, draft_revision: rev };
+      if (copy || changes.length) cacheWorkflow(row);
+      if (useEditor.getState().w !== w) return;
+      useEditor.setState((state) => ({
+        ...(state.g === g ? { g: data } : {}),
+        saved: JSON.stringify(data),
         rev: row.draft_revision,
         w: row.id,
-      });
+      }));
       if (freeze) {
-        const v = await call("freeze", { graph: g, w: row.id });
+        const v = await call("freezeDraft", {
+          revision: row.draft_revision,
+          w: row.id,
+        });
         version(v.version_no);
       }
       msg("");
       close();
-      void refetch();
     } catch (e) {
       error(e);
     } finally {
@@ -1487,9 +1511,21 @@ function Workspace() {
                 <Environment
                   call={call}
                   env={env}
-                  done={(id) => {
+                  done={(id, item) => {
                     setEnv(id);
-                    void refetch();
+                    query.setQueryData<Dict>(
+                      ["space", project],
+                      (old) =>
+                        old && {
+                          ...old,
+                          envs: [
+                            ...old.envs.filter(
+                              (v: Dict) => v.id !== (id || env.id),
+                            ),
+                            ...(item ? [item] : []),
+                          ],
+                        },
+                    );
                     close();
                   }}
                   secrets={secrets.current}

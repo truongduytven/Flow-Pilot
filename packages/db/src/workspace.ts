@@ -131,7 +131,7 @@ export async function state(db: DB, w: string, p?: string) {
     projects,
     p,
     workflows,
-    envs: envs.map((e) => ({ id: e.id, ...envData(e) })),
+    envs: envs.map((e) => ({ id: e.id, revision: e.revision, ...envData(e) })),
     integrations,
     library,
     schedules,

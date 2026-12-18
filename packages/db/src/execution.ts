@@ -24,10 +24,13 @@ export async function freeze(
   db: DB,
   project: string,
   wid: string,
-  g: Graph,
+  source: Graph | number,
   label = "",
 ) {
-  await requireWorkflow(db, project, wid);
+  const row = await requireWorkflow(db, project, wid);
+  if (typeof source === "number" && source !== row.draft_revision)
+    throw new Fault("Bản nháp đã thay đổi ở tab khác.", 409);
+  const g = typeof source === "number" ? row.draft_graph : source;
   const digest = hash(g);
   return (
     (await one(

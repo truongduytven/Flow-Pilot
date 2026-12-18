@@ -22,6 +22,26 @@ ID p, w, e, v, run tương ứng với project, workflow, environment, version v
 | Dataset, nguồn | dataset nhận p, name, cases. datasetRows nhận p, dataset. preview nhận p, source, items. integrate thêm e, hash, previous từ preview. |
 | Worker | list trả worker, jobs và schedules. schedule nhận p, e, v, cron, timezone. toggle nhận p, v, schedule. |
 
+## Cập nhật từng phần
+
+Giao diện dùng các action sau trên `POST /api/v1`. Khi tạo mới hoặc sao chép, giao diện vẫn gửi toàn bộ graph bằng `save`. Nếu bản nháp chưa đổi, nút lưu không gửi yêu cầu ghi.
+
+- `updateDraft` nhận `p`, `w`, `revision` và mảng `changes`. Một lần lưu tăng revision một lần và trả `id`, `name`, `draft_revision`, `updated_at`.
+- `freezeDraft` nhận `p`, `w`, `revision` để tạo phiên bản từ bản nháp đã lưu. Phản hồi gồm `id` và `version_no`.
+- `updateEnvironment` nhận `p`, `e`, `revision` và `fields` chứa các trường thay đổi. Lấy revision môi trường từ `init` hoặc `list`. Phản hồi gồm `id` và `revision`.
+
+Ví dụ `changes` cho một lần đổi tên workflow, đổi path HTTP và tắt ca thứ ba.
+
+```json
+[
+  {"section":"settings","fields":{"name":"Hồ sơ mới"}},
+  {"section":"nodes","index":1,"fields":{"config":{"path":"/claims"}}},
+  {"section":"cases","index":2,"fields":{"enabled":false}}
+]
+```
+
+Các mục được áp dụng theo thứ tự trong một transaction. `nodes`, `edges` và `cases` dùng index từ 0. `fields` thay từng trường, riêng `config` của node gộp theo khóa cấp đầu. Để chèn, xóa hoặc thay nguyên phần tử, dùng `index`, `remove` (số mục cần xóa) và `insert` (mảng mục mới) thay cho `fields`. Nếu revision cũ, server trả 409 và giữ nguyên dữ liệu.
+
 ## Tạo graph
 
 Xem [workflow chạy được](../examples/claims.flowpilot.json). Key phân biệt tên hiển thị. Chọn Cấu hình JSON trong inspector. Ví dụ cấu hình node transform sau nhận dữ liệu từ input.

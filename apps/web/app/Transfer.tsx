@@ -1,7 +1,9 @@
+import { changedFields } from "../../../packages/contracts/updates";
 import { useState } from "react";
 import {
   bundle,
   graph,
+  environment,
   fixture,
   publicOnly,
   report,
@@ -333,8 +335,8 @@ export function Environment({
   error,
 }: {
   call: Props["call"];
-  env: Env;
-  done: (id: string) => void;
+  env: Env & { id?: string; revision?: number };
+  done: (id: string, item?: Dict) => void;
   secrets: Dict;
   error: Props["error"];
 }) {
@@ -349,11 +351,13 @@ export function Environment({
   const patch = (d: Partial<Env>) => set({ ...draft, ...d });
   const save = async (update = false) => {
     try {
-      const r = await call("environment", {
-        env: draft,
-        ...(update ? {} : { e: undefined }),
-      });
-      done(r.id);
+      const data = environment.parse(publicOnly(draft));
+      const fields = changedFields(env, data);
+      if (update && !Object.keys(fields).length) return done(env.id!, env);
+      const r = update
+        ? await call("updateEnvironment", { fields, revision: env.revision })
+        : await call("environment", { env: data, e: undefined });
+      done(r.id, { ...data, id: r.id, revision: r.revision });
     } catch (e) {
       error(e);
     }

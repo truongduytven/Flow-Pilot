@@ -1,3 +1,4 @@
+import { updateDraft } from "../../../../../packages/db/src/draft";
 import { workerReady } from "./worker";
 import { archive, importArchive } from "../../../../../packages/db/src/archive";
 import { NextRequest, NextResponse } from "next/server";
@@ -130,22 +131,36 @@ export async function POST(req: NextRequest) {
             p,
           ]);
           return {};
+        case "updateEnvironment":
         case "environment": {
-          const env = envOf(b.env);
+          const partial = a === "updateEnvironment";
+          const env = partial
+            ? envOf({
+                ...envData(await envRow()),
+                ...z
+                  .partialRecord(environment.keyof(), z.unknown())
+                  .parse(b.fields),
+              })
+            : envOf(b.env);
           if (b.e) {
             const { name, base, kind, ...settings } = env;
-            return requireRow(
-              await one(
-                db,
-                "update environments set name=$3,base_url=$4,kind=$5,public_vars=$6,revision=revision+1 where project_id=$1 and id=$2 and kind<>'fixture' returning *",
-                p,
-                e(),
-                name,
-                base,
-                kind,
-                settings,
-              ),
+            const updated = await one(
+              db,
+              "update environments set name=$3,base_url=$4,kind=$5,public_vars=$6,secret_names=$7,revision=revision+1 where project_id=$1 and id=$2 and kind<>'fixture' and archived_at is null and ($8::int is null or revision=$8) returning *",
+              p,
+              e(),
+              name,
+              base,
+              kind,
+              settings,
+              JSON.stringify(settings.mockKey ? ["MOCK_KEY"] : []),
+              partial ? num.parse(b.revision) : null,
             );
+            if (partial) {
+              if (!updated) throw new Fault("Môi trường đã thay đổi", 409);
+              return { id: updated.id, revision: updated.revision };
+            }
+            return requireRow(updated);
           }
           return addEnv(db, p, env);
         }
@@ -163,6 +178,8 @@ export async function POST(req: NextRequest) {
             [p, w()],
           );
           return {};
+        case "updateDraft":
+          return updateDraft(db, p, w(), num.parse(b.revision), b.changes);
         case "save":
           return save(
             db,
@@ -194,6 +211,10 @@ export async function POST(req: NextRequest) {
           return a === "restore"
             ? save(db, p, v.graph, w(), num.parse(b.revision))
             : v;
+        }
+        case "freezeDraft": {
+          const v = await freeze(db, p, w(), num.parse(b.revision));
+          return { id: v.id, version_no: v.version_no };
         }
         case "validate":
         case "freeze":
