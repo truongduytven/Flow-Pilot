@@ -110,7 +110,10 @@ export async function webhook(
 ) {
   const t = await one(
     db,
-    "select * from webhook_triggers where public_id=$1 and enabled",
+    `select t.* from webhook_triggers t
+     join workflow_versions v on v.id=t.workflow_version_id and v.project_id=t.project_id
+     join workflows w on w.id=v.workflow_id
+     where t.public_id=$1 and t.enabled and w.archived_at is null`,
     id,
   );
   if (

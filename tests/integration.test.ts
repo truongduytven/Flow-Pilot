@@ -128,15 +128,27 @@ describe("HTTP thật", () => {
       expect(after.schedules).toEqual([
         expect.objectContaining({ workflow_id: kept.w, enabled: true }),
       ]);
-      for (const table of ["schedules", "webhook_triggers"]) {
-        const result = await pool.query(
-          `select workflow_version_id from ${table} where project_id=$1 and enabled`,
-          [p],
-        );
-        expect(result.rows).toEqual([{ workflow_version_id: kept.v }]);
-      }
+      const result = await pool.query(
+        "select workflow_version_id from schedules where project_id=$1 and enabled",
+        [p],
+      );
+      expect(result.rows).toEqual([{ workflow_version_id: kept.v }]);
       vi.stubEnv("WORKER_ENABLED", "true");
       vi.stubEnv("WORKER_VERSIONS", removed.v);
+      vi.stubEnv("FP_HOOK_TEST", "secret");
+      const ts = String(Math.floor(Date.now() / 1000));
+      const sig = createHmac("sha256", "secret")
+        .update(ts + ".{}")
+        .digest("hex");
+      await transaction(async (db) => {
+        const trigger = await one(
+          db,
+          "select public_id,enabled from webhook_triggers where workflow_version_id=$1",
+          removed.v,
+        );
+        expect(trigger.enabled).toBe(true);
+        expect(await webhook(db, trigger.public_id, "{}", ts, sig)).toBe(false);
+      }, pool);
       await post(
         "schedule",
         { ...removed, e, cron: "0 8 * * *", timezone: "UTC" },

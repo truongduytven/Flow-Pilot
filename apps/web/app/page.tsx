@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { useDialogs } from "./dialogs";
 import { Dialog } from "@base-ui/react/dialog";
+import { Menu } from "@base-ui/react/menu";
 import { motion } from "motion/react";
 import {
   Play,
@@ -33,6 +34,8 @@ import {
   X,
   CaretDown,
   DotsThree,
+  PencilSimple,
+  CaretRight,
   SlidersHorizontal,
   ShieldCheck,
   FlowArrow,
@@ -92,6 +95,33 @@ function Logo() {
     </span>
   );
 }
+function RowActions({
+  label,
+  disabled,
+  children,
+}: {
+  label: string;
+  disabled?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <Menu.Root>
+      <Menu.Trigger
+        className="rowActions"
+        aria-label={label}
+        title={label}
+        disabled={disabled}
+      >
+        <DotsThree weight="bold" />
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Positioner className="actionLayer" sideOffset={4} align="end">
+          <Menu.Popup className="actionMenu">{children}</Menu.Popup>
+        </Menu.Positioner>
+      </Menu.Portal>
+    </Menu.Root>
+  );
+}
 function Workspace() {
   const { request, ask, nameInput, popup } = useDialogs();
   const leaving = useRef(false);
@@ -149,6 +179,7 @@ function Workspace() {
     events: Detail[];
   }>();
   const [ranRows, setRanRows] = useState<number[]>([]);
+  const [collapsed, setCollapsed] = useState<string[]>([]);
   const control = useRef<AbortController | null>(null),
     debug = useRef<Debugger | null>(null),
     secrets = useRef<Dict>({}),
@@ -240,6 +271,69 @@ function Workspace() {
         },
     );
   }
+  async function renameWorkflow(row: Dict) {
+    const active = row.id === w;
+    const before = active ? g.name : row.name;
+    const name = await nameInput(
+      "Đổi tên workflow",
+      "Tên workflow",
+      before,
+      "Đổi tên",
+    );
+    if (!name || name === before) return;
+    saveState(true);
+    try {
+      const updated = await call("updateDraft", {
+        w: row.id,
+        revision: active ? rev : row.draft_revision,
+        changes: [{ section: "settings", fields: { name } }],
+      });
+      cacheWorkflow(updated);
+      useEditor.setState((state) => {
+        if (state.w !== row.id || state.rev >= updated.draft_revision)
+          return state;
+        return {
+          rev: updated.draft_revision,
+          saved: JSON.stringify({
+            ...JSON.parse(state.saved),
+            name: updated.name,
+          }),
+          g:
+            state.g.name === before
+              ? { ...state.g, name: updated.name }
+              : state.g,
+        };
+      });
+    } catch (e) {
+      error(e);
+      void refetch();
+    } finally {
+      saveState(false);
+    }
+  }
+  async function duplicateWorkflow(row: Dict) {
+    const active = row.id === w;
+    const name = await nameInput(
+      "Nhân bản workflow",
+      "Tên workflow",
+      "Bản sao · " + (active ? g.name : row.name).slice(0, 110),
+      "Nhân bản",
+    );
+    if (!name) return;
+    saveState(true);
+    try {
+      const source = active
+        ? g
+        : (await call("open", { w: row.id })).draft_graph;
+      cacheWorkflow(
+        await call("save", { w: undefined, graph: { ...source, name } }),
+      );
+    } catch (e) {
+      error(e);
+    } finally {
+      saveState(false);
+    }
+  }
   async function removeWorkflow(row: Dict, fromProject = false) {
     if (busy || saving) return;
     const current = row.id === w;
@@ -249,7 +343,7 @@ function Workspace() {
         action + "?",
         "Workflow “" +
           (current ? g.name : row.name) +
-          "” sẽ được lưu trữ và gỡ khỏi danh sách. Lịch chạy và webhook sẽ bị tắt." +
+          "” sẽ được lưu trữ và gỡ khỏi danh sách. Lịch chạy sẽ bị tắt và webhook sẽ không kích hoạt workflow này." +
           (current && dirty ? " Thay đổi chưa lưu sẽ bị mất." : ""),
         action,
         true,
@@ -732,7 +826,12 @@ function Workspace() {
   }
   useEffect(() => {
     function hot(e: KeyboardEvent) {
-      if (popup || e.defaultPrevented) return;
+      if (
+        popup ||
+        e.defaultPrevented ||
+        (e.target as Element)?.closest?.('[role="menu"]')
+      )
+        return;
       if (e.key === "Escape" && !dialog) inspect(false);
       if (
         !(e.metaKey || e.ctrlKey) ||
@@ -979,15 +1078,23 @@ function Workspace() {
                       <FlowArrow />
                       <span className="ell">{r.name}</span>
                     </button>
-                    <button
-                      className="removeWorkflow"
-                      title={"Xóa workflow " + r.name}
-                      aria-label={"Xóa workflow " + r.name}
-                      disabled={saving || busy}
-                      onClick={() => removeWorkflow(r)}
+                    <RowActions
+                      label={"Thao tác workflow " + r.name}
+                      disabled={saving || busy || (!!record && w === r.id)}
                     >
-                      <Trash />
-                    </button>
+                      <Menu.Item onClick={() => renameWorkflow(r)}>
+                        <PencilSimple /> Đổi tên
+                      </Menu.Item>
+                      <Menu.Item onClick={() => duplicateWorkflow(r)}>
+                        <Copy /> Nhân bản
+                      </Menu.Item>
+                      <Menu.Item
+                        className="danger"
+                        onClick={() => removeWorkflow(r)}
+                      >
+                        <Trash /> Xóa workflow
+                      </Menu.Item>
+                    </RowActions>
                   </div>
                 ))}
               </div>
@@ -1016,32 +1123,56 @@ function Workspace() {
                       <span className="spacer" />
                       <small>{items.length}</small>
                       {collection.id && (
-                        <button
-                          title={"Xóa bộ sưu tập " + collection.origin}
-                          onClick={() =>
-                            removeCollection(collection, items.length)
-                          }
+                        <RowActions
+                          label={"Thao tác bộ sưu tập " + collection.origin}
                         >
-                          <Trash />
-                        </button>
+                          <Menu.Item
+                            onClick={() =>
+                              setCollapsed((ids) =>
+                                ids.includes(collection.id)
+                                  ? ids.filter((id) => id !== collection.id)
+                                  : [...ids, collection.id],
+                              )
+                            }
+                          >
+                            {collapsed.includes(collection.id) ? (
+                              <>
+                                <CaretDown /> Mở rộng
+                              </>
+                            ) : (
+                              <>
+                                <CaretRight /> Thu gọn
+                              </>
+                            )}
+                          </Menu.Item>
+                          <Menu.Item
+                            className="danger"
+                            onClick={() =>
+                              removeCollection(collection, items.length)
+                            }
+                          >
+                            <Trash /> Xóa bộ sưu tập
+                          </Menu.Item>
+                        </RowActions>
                       )}
                     </div>
-                    {items.map(({ template: i }: Dict) => (
-                      <button
-                        className="full"
-                        key={i.key}
-                        disabled={!w}
-                        onClick={() =>
-                          addNode(
-                            i.key.startsWith("mock/") ? "mockforge" : "http",
-                            template(i),
-                          )
-                        }
-                      >
-                        <b className="green mono">{i.method}</b>
-                        <span className="ell">{i.path}</span>
-                      </button>
-                    ))}
+                    {!collapsed.includes(collection.id) &&
+                      items.map(({ template: i }: Dict) => (
+                        <button
+                          className="full"
+                          key={i.key}
+                          disabled={!w}
+                          onClick={() =>
+                            addNode(
+                              i.key.startsWith("mock/") ? "mockforge" : "http",
+                              template(i),
+                            )
+                          }
+                        >
+                          <b className="green mono">{i.method}</b>
+                          <span className="ell">{i.path}</span>
+                        </button>
+                      ))}
                   </section>
                 ))}
               </div>

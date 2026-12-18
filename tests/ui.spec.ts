@@ -277,11 +277,19 @@ test("Nhập lại không thay endpoint, ca, bước và workflow chưa lưu", a
     page.locator("nav").getByText("Workflow nhập thêm"),
   ).toBeVisible();
   await expect(status).toHaveValue("202");
-  const remove = page.getByTitle("Xóa bộ sưu tập openapi/demo");
-  await remove.click();
+  const actions = page.getByTitle("Thao tác bộ sưu tập openapi/demo");
+  const action = async (name: string) => {
+    await actions.click();
+    await page.getByRole("menuitem", { name, exact: true }).click();
+  };
+  await action("Thu gọn");
+  await expect(library.getByText("/kept")).toHaveCount(0);
+  await action("Mở rộng");
+  await expect(library.getByText("/kept")).toBeVisible();
+  await action("Xóa bộ sưu tập");
   await page.getByRole("button", { name: "Hủy", exact: true }).click();
   await expect(library.getByText("/kept")).toBeVisible();
-  await remove.click();
+  await action("Xóa bộ sưu tập");
   await page
     .getByRole("button", { name: "Xóa bộ sưu tập", exact: true })
     .click();
@@ -300,8 +308,12 @@ test("Xóa workflow trong thanh bên giữ bản nháp khác và xử lý workfl
 }) => {
   await page.goto("/");
   await page.getByText("Chạy thử hồ sơ bảo hiểm").click();
-  const remove = (name: string) =>
-    page.getByRole("button", { name: "Xóa workflow " + name, exact: true });
+  const actions = (name: string) =>
+    page.getByRole("button", { name: "Thao tác workflow " + name, exact: true });
+  const remove = async (name: string) => {
+    await actions(name).click();
+    await page.getByRole("menuitem", { name: "Xóa workflow" }).click();
+  };
   const confirm = page.getByRole("dialog", { name: "Xóa workflow?" });
   const accept = confirm.getByRole("button", {
     name: "Xóa workflow",
@@ -312,14 +324,14 @@ test("Xóa workflow trong thanh bên giữ bản nháp khác và xử lý workfl
     await page
       .getByRole("button", { name: "Workflow mới", exact: true })
       .click();
-    await expect(remove("Workflow mới")).toBeVisible();
+    await expect(actions("Workflow mới")).toBeVisible();
   };
   await create();
-  await remove("Workflow mới").click();
+  await remove("Workflow mới");
   await expect(confirm.getByRole("button", { name: "Hủy" })).toBeFocused();
   await page.keyboard.press("Escape");
-  await expect(remove("Workflow mới")).toBeVisible();
-  await remove("Workflow mới").click();
+  await expect(actions("Workflow mới")).toBeVisible();
+  await remove("Workflow mới");
   await accept.click();
   const status = page.getByLabel(/Kỳ vọng TC03/);
   await expect(status).toBeVisible();
@@ -329,15 +341,45 @@ test("Xóa workflow trong thanh bên giữ bản nháp khác và xử lý workfl
     .getByTitle("Hồ sơ bảo hiểm", { exact: true })
     .click();
   await status.fill("202");
-  await remove("Workflow mới").click();
+  await remove("Workflow mới");
   await accept.click();
-  await expect(remove("Workflow mới")).toHaveCount(0);
+  await expect(actions("Workflow mới")).toHaveCount(0);
   await expect(status).toHaveValue("202");
-  await remove("Hồ sơ bảo hiểm").click();
+  await remove("Hồ sơ bảo hiểm");
   await expect(confirm).toContainText("Thay đổi chưa lưu");
   await accept.click();
   await expect(page.getByText("Bắt đầu với FlowPilot")).toBeVisible();
   await page.reload();
   await expect(page.getByText("Bắt đầu với FlowPilot")).toBeVisible();
-  await expect(page.locator(".removeWorkflow")).toHaveCount(0);
+  await expect(page.locator(".workflows .rowActions")).toHaveCount(0);
+});
+
+test("Đổi tên và nhân bản từ menu giữ nội dung chưa lưu", async ({ page }) => {
+  await page.goto("/");
+  await page.getByText("Chạy thử hồ sơ bảo hiểm").click();
+  const status = page.getByLabel(/Kỳ vọng TC03/);
+  await status.fill("202");
+  const actions = (name: string) => page.getByTitle("Thao tác workflow " + name);
+  await actions("Hồ sơ bảo hiểm").focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("menuitem", { name: "Đổi tên" }).click();
+  const field = page.getByRole("textbox", { name: "Tên workflow" });
+  await field.fill("Đơn mẫu");
+  await field.press("Enter");
+  await expect(actions("Đơn mẫu")).toBeVisible();
+  await expect(status).toHaveValue("202");
+  await expect(page.getByText("Chưa lưu", { exact: true })).toBeVisible();
+  await actions("Đơn mẫu").click();
+  await page.getByRole("menuitem", { name: "Nhân bản" }).click();
+  await field.fill("Bản thử");
+  await field.press("Enter");
+  await expect(actions("Bản thử")).toBeVisible();
+  await expect(status).toHaveValue("202");
+  await page.getByTitle("Lưu bản nháp").click();
+  await expect(page.getByText("Đã lưu", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(actions("Đơn mẫu")).toBeVisible();
+  await page.locator("nav").getByTitle("Bản thử", { exact: true }).click();
+  await expect(page.locator("header").getByTitle("Bản thử")).toBeVisible();
+  await expect(status).toHaveValue("202");
 });

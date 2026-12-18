@@ -2,6 +2,8 @@
 
 Thiết kế workflow, gửi HTTP trực tiếp và xem bước lỗi. Giao diện tiếng Việt, không cần tài khoản. Dùng dữ liệu giả. Phiên riêng có hạn 90 ngày. Tải bản sao trong **Nhập và xuất** trước khi xóa cookie, hết phiên hoặc đổi thiết bị.
 
+Trong thanh bên, mở menu **⋯** của workflow để đổi tên, nhân bản hoặc xóa. Đổi tên chỉ lưu tên mới. Nhân bản workflow đang mở sẽ sao chép cả chỉnh sửa chưa lưu. Menu **⋯** của bộ sưu tập API cho phép thu gọn, mở rộng hoặc xóa bộ sưu tập.
+
 ## Khởi động
 
 Dùng Node 22.23.2, pnpm 10.34.5, Docker Compose v2 hoặc PostgreSQL 17 trên PATH. Chạy từ thư mục gốc.

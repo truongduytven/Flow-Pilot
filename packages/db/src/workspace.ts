@@ -163,14 +163,14 @@ export async function archiveWorkflow(
       "Workflow đã thay đổi hoặc đã bị xóa. Hãy tải lại danh sách.",
       409,
     );
-  for (const table of ["schedules", "webhook_triggers"]) {
-    await db.query(
-      `update ${table} set enabled=false where project_id=$1 and enabled
-       and workflow_version_id in
-         (select id from workflow_versions where project_id=$1 and workflow_id=$2)`,
-      [p, id],
-    );
-  }
+  // Webhook configuration is read-only for flowpilot_runtime. The worker
+  // checks whether the workflow is archived before accepting a webhook.
+  await db.query(
+    `update schedules set enabled=false where project_id=$1 and enabled
+     and workflow_version_id in
+       (select id from workflow_versions where project_id=$1 and workflow_id=$2)`,
+    [p, id],
+  );
   return archived;
 }
 export async function save(

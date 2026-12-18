@@ -267,12 +267,44 @@ h5 button {
 .workflows .full {
   flex: 1;
 }
-.removeWorkflow {
+.rowActions {
   flex: none;
   color: var(--muted);
   padding: 6px;
 }
-.removeWorkflow:hover {
+.rowActions[aria-expanded="true"] {
+  background: var(--hover);
+}
+@media (hover: hover) and (pointer: fine) {
+  .row:not(:hover):not(:focus-within)
+    > .rowActions:not([aria-expanded="true"]) {
+    opacity: 0;
+  }
+}
+.actionLayer {
+  z-index: 30;
+}
+.actionMenu {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 4px;
+  min-width: 166px;
+  box-shadow: 0 6px 24px #0002;
+}
+.actionMenu [role="menuitem"] {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  outline: none;
+}
+.actionMenu [data-highlighted] {
+  background: var(--hover);
+}
+.actionMenu .danger {
   color: var(--red);
 }
 .collections {
@@ -282,9 +314,6 @@ h5 button {
 .collections .row {
   padding-left: 8px;
   font-size: 12px;
-}
-.collections .row button:hover {
-  color: var(--red);
 }
 .library {
   padding: 3px;
